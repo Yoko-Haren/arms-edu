@@ -27,8 +27,8 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import UserProfile
+from accounts.teacher_accounts import TeacherAccountForm, school_email_domain
 from communication.notify import notify
-from registrars.forms import TeacherAccountForm, school_email_domain
 
 from .views import _log
 

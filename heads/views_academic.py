@@ -17,6 +17,7 @@ from academics.models import GradeLevel, Quarter, SchoolYear, Section, Subject, 
 from analytics import forecasts, insights, poro
 from analytics.insights import PASSING, level_of
 from communication.models import Notification
+from communication.notify import subject_view_url
 from core import grading_policy as policy
 from core import periods as P
 from core.caching import cache_page_for_user, data_version, remember_filters
@@ -24,7 +25,6 @@ from core.periods import GRADE, HAS_GRADE
 from core.xlsx import Report, safe_filename
 from grades.models import GradeComponent
 
-from .notify import subject_view_url
 
 ACTIVE = ['Enrolled', 'Transferred_In']
 VALIDATED = ('Validated', 'Finalized')

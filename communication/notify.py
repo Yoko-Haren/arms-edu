@@ -1,11 +1,14 @@
-"""Bell notifications between teachers and registrars about a class's grades.
+"""Bell notifications: between teachers and registrars about a class's grades, and to the School Heads when something
+changes the data they monitor.
 
 Sending never raises: a notification that fails must not undo the grade action that caused it.
 """
 from datetime import timedelta
 
 from django.contrib.auth.models import User
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import urlencode
 
 from .models import Notification
 
@@ -35,3 +38,26 @@ def sent_recently(user, notification_type, assignment_id, title_start, hours=12)
     if assignment_id is not None:
         recent = recent.filter(related_entity_type='ClassAssignment', related_entity_id=assignment_id)
     return recent.exists()
+
+
+def subject_view_url(subject_id, quarter):
+    """The Academic Dashboard for one subject in one grading period: where a School Head reviews a class's grades."""
+    return reverse('heads-ai-dashboard') + '?' + urlencode({'view_mode': 'subject', 'subject': subject_id,
+                                                           'quarter': quarter.quarter_label, 'school_year': quarter.school_year_id})
+
+
+def notify_school_heads(school, notification_type, title, message, action_url='', priority='Normal'):
+    """Send one notification to every active School Head of the school. Never raises."""
+    if school is None:
+        return 0
+    try:
+        heads = User.objects.filter(profile__school=school, profile__role='schoolhead', is_active=True,
+                                    profile__is_active=True)
+        Notification.objects.bulk_create([
+            Notification(recipient=head, notification_type=notification_type, title=title[:255], message=message,
+                         action_url=action_url[:255], priority=priority)
+            for head in heads
+        ])
+        return len(heads)
+    except Exception:
+        return 0

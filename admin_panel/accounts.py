@@ -11,7 +11,7 @@ import secrets
 from django.contrib.auth.models import Group, User
 from django.db import transaction
 
-from registrars.forms import _email_taken, school_email_domain, suggest_teacher_email
+from accounts.teacher_accounts import _email_taken, school_email_domain, suggest_teacher_email
 
 # Words left out of a school's initials ("Panabo National High School" is PNHS).
 _SMALL_WORDS = {'of', 'and', 'the', 'for', 'in', 'at', 'de', 'del', 'la', 'ng', 'sa', 'inc', 'incorporated', 'corp', 'co'}

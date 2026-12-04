@@ -16,6 +16,7 @@ import json
 import secrets
 
 from accounts.models import UserProfile
+from accounts.teacher_accounts import TeacherAccountForm, school_email_domain, suggest_teacher_email
 from academics.models import School, SchoolYear, Quarter, Section, GradeLevel, Subject, Semester
 from scheduling.models import ClassAssignment, ClassSchedule
 from enrollment.models import Enrollment
@@ -23,17 +24,15 @@ from students.models import Student
 from grades.models import GradeComponent
 from grades.review import review_classes
 from communication.models import Notification
-from communication.notify import notify, sent_recently
+from communication.notify import notify, notify_school_heads, sent_recently, subject_view_url
 from core import grading_policy
 from core import periods as P
 
 from core.caching import cache_page_for_user, remember_filters
-from heads.notify import notify_school_heads, subject_view_url
 
 from . import dashboard as registrar_dashboard
 from . import views_enrollment
 from . import teacher_import as teacher_import_file
-from .forms import TeacherAccountForm, school_email_domain, suggest_teacher_email
 
 ACTIVE_ENROLLMENT = ['Enrolled', 'Transferred_In']
 MAX_UPLOAD_BYTES = 1024 * 1024  # class lists and teacher lists are small text files

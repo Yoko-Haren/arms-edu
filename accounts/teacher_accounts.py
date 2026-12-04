@@ -1,3 +1,5 @@
+"""Teacher accounts made by the registrar, the School Head and the System Administrator: the form, and the school
+email address each new teacher gets (firstname.lastname@<school domain>). The email doubles as the username."""
 import re
 
 from django import forms
@@ -5,7 +7,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
-from accounts.models import UserProfile
+from .models import UserProfile
 
 
 def _name_slug(value):
