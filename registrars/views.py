@@ -1,40 +1,36 @@
+"""The Registrar portal's pages. Each view reads the request, calls the registrar's services (registrars/services/)
+and renders; the audit log entries and the messages on the page are written here."""
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.models import User, Group
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.http import require_POST
-from django.db import transaction
-from django.db.models import Max, Count
 from functools import wraps
 import csv
-import io
 import json
-import secrets
 
 from accounts.models import UserProfile
 from accounts.teacher_accounts import TeacherAccountForm, school_email_domain, suggest_teacher_email
-from academics.models import School, SchoolYear, Quarter, Section, GradeLevel, Subject, Semester
-from scheduling.models import ClassAssignment, ClassSchedule
-from enrollment.models import Enrollment
-from students.models import Student
-from grades.models import GradeComponent
+from academics.models import SchoolYear, Quarter, Section, Subject
+from scheduling.models import ClassAssignment
 from grades.review import review_classes
 from communication.models import Notification
-from communication.notify import notify, notify_school_heads, sent_recently, subject_view_url
 from core import grading_policy
 from core import periods as P
 
 from core.caching import cache_page_for_user, remember_filters
 
-from . import dashboard as registrar_dashboard
 from . import views_enrollment
-from . import teacher_import as teacher_import_file
+from .services import class_lists, staff
+from .services import dashboard as registrar_dashboard
+from .services import grade_validation as gv
+from .services import sections as section_service
+from .services import teacher_import as teacher_import_file
+from .services.grade_validation import GRADE_STATES, WAITING_ON_TEACHER, plural
 
-ACTIVE_ENROLLMENT = ['Enrolled', 'Transferred_In']
 MAX_UPLOAD_BYTES = 1024 * 1024  # class lists and teacher lists are small text files
 
 
@@ -88,79 +84,6 @@ def _read_upload(request, field='csv_file'):
         return None, 'That file is not a readable CSV. Save it as "CSV UTF-8" and try again.'
 
 
-def _teacher_options(school, current_sy):
-    """Active teachers of the school with their weekly load, lightest first.
-
-    Load uses the class schedule when one exists, otherwise the assignment's
-    meetings per week x minutes per meeting.
-    """
-    teachers = list(
-        UserProfile.objects.filter(role='teacher', school=school, is_active=True, user__is_active=True)
-        .select_related('user')
-    )
-    load = {t.user_id: {'classes': 0, 'minutes': 0} for t in teachers}
-    if current_sy:
-        scheduled_minutes = {}
-        for row in ClassSchedule.objects.filter(
-            class_assignment__school_year=current_sy, class_assignment__section__school=school,
-            class_assignment__is_active=True, is_active=True,
-        ).values('class_assignment_id', 'duration_minutes'):
-            scheduled_minutes[row['class_assignment_id']] = (
-                scheduled_minutes.get(row['class_assignment_id'], 0) + (row['duration_minutes'] or 0)
-            )
-        for a in ClassAssignment.objects.filter(school_year=current_sy, section__school=school, is_active=True):
-            if a.teacher_id not in load:
-                continue
-            load[a.teacher_id]['classes'] += 1
-            load[a.teacher_id]['minutes'] += scheduled_minutes.get(a.id) or (a.minutes_per_meeting * a.meetings_per_week)
-
-    options = []
-    for t in teachers:
-        info = load[t.user_id]
-        hours = round(info['minutes'] / 60, 1)
-        options.append({
-            'user_id': t.user_id,
-            'name': t.full_name,
-            'classes': info['classes'],
-            'hours': int(hours) if hours == int(hours) else hours,
-            'minutes': info['minutes'],
-        })
-    options.sort(key=lambda o: (o['minutes'], o['classes'], o['name'].lower()))
-    for i, option in enumerate(options):
-        option['most_available'] = i == 0 and len(options) > 1
-    return options
-
-
-def _school_teacher_user(school, user_id):
-    """An active teacher account of this school, by auth user id."""
-    if not str(user_id).isdigit():
-        return None
-    profile = UserProfile.objects.filter(
-        user_id=user_id, role='teacher', school=school, is_active=True, user__is_active=True
-    ).select_related('user').first()
-    return profile.user if profile else None
-
-
-def _assign_class(section, subject, teacher, current_sy, created_by=None):
-    """Give a class (section + subject) to a teacher; whoever had it before is released."""
-    with transaction.atomic():
-        ClassAssignment.objects.filter(
-            section=section, subject=subject, school_year=current_sy, is_active=True
-        ).exclude(teacher=teacher).update(is_active=False)
-        assignment = ClassAssignment.objects.filter(
-            teacher=teacher, section=section, subject=subject, school_year=current_sy
-        ).first()
-        if not assignment:
-            assignment = ClassAssignment.objects.create(
-                teacher=teacher, section=section, subject=subject, school_year=current_sy,
-                is_active=True, created_by=created_by,
-            )
-        elif not assignment.is_active:
-            assignment.is_active = True
-            assignment.save(update_fields=['is_active', 'updated_at'])
-    return assignment
-
-
 # =============================================================================
 # DASHBOARD
 # =============================================================================
@@ -171,26 +94,11 @@ def dashboard(request):
     """Where the grading period's grades stand (overall and by grade level) and what needs the registrar now."""
     school = request.user.profile.school
     current_sy = _current_school_year(school)
-
-    sections = Section.objects.filter(school=school, school_year=current_sy, is_active=True) if current_sy else Section.objects.none()
-    active = Enrollment.objects.filter(school_year=current_sy, status__in=ACTIVE_ENROLLMENT, section__school=school) if current_sy else Enrollment.objects.none()
-    assigned = ClassAssignment.objects.filter(school_year=current_sy, section__school=school, is_active=True) if current_sy else ClassAssignment.objects.none()
-    teachers = UserProfile.objects.filter(role='teacher', school=school, is_active=True, user__is_active=True)
-    numbers = {
-        'students': active.count(),
-        'sections': sections.count(),
-        'teachers': teachers.count(),
-        'subjects': Subject.objects.filter(school=school, is_active=True).count(),
-        'classes': assigned.count(),
-        'sections_without_teacher': sections.exclude(id__in=assigned.values('section_id')).count(),
-        'empty_sections': sections.exclude(id__in=active.values('section_id')).count(),
-        'teachers_without_classes': teachers.exclude(user_id__in=assigned.values('teacher_id')).count(),
-        'pending_password': teachers.filter(must_change_password=True).count(),
-    }
+    numbers = registrar_dashboard.numbers(school, current_sy)
 
     periods = list(Quarter.objects.filter(school_year=current_sy).order_by('quarter_number')) if current_sy else []
     current_period = P.current(periods)
-    rows = _grade_overview(school, current_sy, current_period, periods) if current_period else []
+    rows = gv.overview(school, current_sy, current_period, periods) if current_period else []
     summary = registrar_dashboard.period_summary(current_period, rows)
 
     return render(request, 'registrars/dashboard.html', {
@@ -213,243 +121,8 @@ def dashboard(request):
 
 
 # =============================================================================
-# CLASS LIST UPLOAD  (upload -> preview -> confirm)
+# CLASS LIST UPLOAD  (upload -> preview -> confirm; the reading is in registrars/services/class_lists.py)
 # =============================================================================
-
-def _parse_class_list(text):
-    """Read the registrar's class list CSV into header details and student rows."""
-    lines = text.replace('\r\n', '\n').split('\n')
-    header_info = {}
-    student_start_row = None
-
-    for i, line in enumerate(lines):
-        line = line.strip()
-        if not line:
-            continue
-
-        if 'LIST OF STUDENTS' in line.upper():
-            parts = [p.strip().strip('"') for p in line.split(',')]
-            if len(parts) >= 2 and parts[1]:
-                header_info['semester'] = parts[1]
-            if len(parts) >= 3 and parts[2]:
-                header_info['school_year'] = parts[2]
-            continue
-
-        if 'Student No.' in line:
-            student_start_row = i + 1
-            break
-
-        parts = [p.strip().strip('"') for p in line.split(',')]
-        parts_clean = [p for p in parts if p]
-
-        if len(parts_clean) >= 2:
-            for j, part in enumerate(parts_clean):
-                if part == 'Program' and j + 1 < len(parts_clean):
-                    header_info['program'] = parts_clean[j + 1]
-                elif part == 'Subject Code' and j + 1 < len(parts_clean):
-                    header_info['subject_code'] = parts_clean[j + 1]
-                elif part == 'Year' and j + 1 < len(parts_clean):
-                    header_info['year_level'] = parts_clean[j + 1]
-                elif part == 'Section' and j + 1 < len(parts_clean):
-                    header_info['section_name'] = parts_clean[j + 1]
-                elif part == 'Subject Title' and j + 1 < len(parts_clean):
-                    header_info['subject_name'] = parts_clean[j + 1]
-                elif part == 'Instructor' and j + 1 < len(parts_clean):
-                    header_info['instructor_name'] = parts_clean[j + 1]
-                elif part == 'Time and Days' and j + 1 < len(parts_clean):
-                    header_info['schedule'] = parts_clean[j + 1]
-                elif 'Semester' in part and j + 1 < len(parts_clean):
-                    header_info['semester'] = parts_clean[j + 1]
-                elif 'Hours' in part and j + 1 < len(parts_clean):
-                    header_info['hours_per_week'] = parts_clean[j + 1]
-
-    students = []
-    if student_start_row is not None:
-        for row in csv.reader(lines[student_start_row:]):
-            if len(row) < 2:
-                continue
-            student_id, student_name = row[0].strip(), row[1].strip()
-            if not student_id or not student_name:
-                continue
-            name_parts = student_name.split(',')
-            students.append({
-                'student_id': student_id,
-                'last_name': name_parts[0].strip(),
-                'first_name': name_parts[1].strip() if len(name_parts) > 1 else '',
-            })
-
-    year_level = header_info.get('year_level', '1st')
-    digits = ''.join(filter(str.isdigit, year_level))
-    grade_number = int(digits) if digits else 1
-
-    return {
-        'header': header_info,
-        'students': students,
-        'has_student_header': student_start_row is not None,
-        'section_name': header_info.get('section_name', 'Default'),
-        'subject_code': header_info.get('subject_code', 'UNKNOWN')[:25],
-        'subject_name': header_info.get('subject_name', 'Unknown Subject')[:200],
-        'instructor_name': header_info.get('instructor_name', ''),
-        'grade_number': grade_number,
-        'grade_name': f'Grade {grade_number}',
-    }
-
-
-def _match_instructor(school, instructor_name):
-    """Teacher account whose first and last name appear in the CSV instructor name."""
-    name_parts = instructor_name.split()
-    if len(name_parts) < 2:
-        return None
-    profile = UserProfile.objects.filter(
-        role='teacher', school=school, is_active=True,
-        user__first_name__icontains=name_parts[0],
-        user__last_name__icontains=name_parts[-1],
-    ).select_related('user').first()
-    return profile.user if profile else None
-
-
-def _find_class_records(school, current_sy, parsed):
-    """What the class list refers to that already exists (nothing is written)."""
-    grade_level = GradeLevel.objects.filter(school=school, grade_number=parsed['grade_number']).first()
-    subject = Subject.objects.filter(subject_code=parsed['subject_code'], school=school).first()
-    section = Section.objects.filter(
-        section_name__iexact=parsed['section_name'], school=school,
-        school_year=current_sy, grade_level=grade_level,
-    ).first() if grade_level else None
-    return grade_level, subject, section
-
-
-def _preview_class_list(school, current_sy, parsed):
-    """Describe what importing the class list would do."""
-    grade_level, subject, section = _find_class_records(school, current_sy, parsed)
-
-    ids = [s['student_id'] for s in parsed['students']]
-    known = set(Student.objects.filter(lrn__in=ids).values_list('lrn', flat=True))
-    enrolled = {
-        e.student.lrn: e for e in Enrollment.objects.filter(
-            student__lrn__in=ids, school_year=current_sy
-        ).select_related('student', 'section')
-    }
-    counts = {'new': 0, 'existing': 0, 'elsewhere': 0, 'duplicate': 0}
-    seen = set()
-    rows = []
-    for s in parsed['students']:
-        enrollment = enrolled.get(s['student_id'])
-        if s['student_id'] in seen:
-            state, note = 'duplicate', 'Duplicated: listed twice in this file'
-        elif enrollment and section and enrollment.section_id == section.id:
-            state, note = 'duplicate', 'Duplicated: already enrolled in this section'
-        elif enrollment:
-            state, note = 'elsewhere', f'Already enrolled in {enrollment.section.section_name} — stays there'
-        elif s['student_id'] in known:
-            state, note = 'new', 'Existing student — will be enrolled'
-        else:
-            state, note = 'new', 'New student — will be created and enrolled'
-        seen.add(s['student_id'])
-        counts[state] += 1
-        rows.append({**s, 'state': state, 'note': note})
-
-    # the discipline the subject counts under on the School Head's pages: its own, or the one a new subject will get
-    from academics.subject_catalog import DISCIPLINES, explain, family_for
-    if subject and subject.subject_family_id:
-        discipline = {'name': subject.subject_family.family_name, 'why': 'The subject already belongs to it.'}
-    else:
-        family, match = family_for(school, parsed['subject_name'], parsed['subject_code'])
-        discipline = {'name': family.family_name if family else DISCIPLINES[match.key][0], 'why': explain(match, family)} if match else None
-    # the whole file is a duplicate when its class is already in ARMS and every learner in it is already enrolled there
-    class_exists = bool(section and subject and ClassAssignment.objects.filter(
-        section=section, subject=subject, school_year=current_sy, is_active=True).exists())
-    return {
-        'grade_level': grade_level,
-        'subject': subject,
-        'section': section,
-        'rows': rows,
-        'counts': counts,
-        'all_duplicate': class_exists and not counts['new'] and not counts['elsewhere'],
-        'discipline': discipline,
-        'matched_teacher': _match_instructor(school, parsed['instructor_name']) if parsed['instructor_name'] else None,
-    }
-
-
-def _import_class_list(request, school, current_sy, parsed, teacher_user):
-    """Create/update the section, subject, class assignment and enrollments."""
-    grade_level, subject, section = _find_class_records(school, current_sy, parsed)
-    grade_number = parsed['grade_number']
-
-    with transaction.atomic():
-        if not grade_level:
-            max_sort = GradeLevel.objects.aggregate(Max('sort_order'))['sort_order__max'] or 0
-            max_num = GradeLevel.objects.aggregate(Max('grade_number'))['grade_number__max'] or 0
-            grade_level = GradeLevel.objects.create(
-                school=school,
-                grade_code=f"G{grade_number}",
-                grade_name=parsed['grade_name'],
-                grade_number=grade_number if not GradeLevel.objects.filter(grade_number=grade_number).exists() else max_num + 1,
-                level_category='SHS' if grade_number <= 12 else 'COLLEGE',
-                is_senior_high=grade_number <= 12,
-                sort_order=max_sort + 1,
-            )
-
-        if not subject:
-            subject = Subject.objects.create(
-                subject_code=parsed['subject_code'], school=school,
-                subject_name=parsed['subject_name'], grade_level=grade_level, is_active=True,
-            )
-        elif not subject.subject_family_id:
-            subject.save()                       # saving gives it its discipline (academics/subject_catalog.py)
-
-        action = 'updated'
-        if not section:
-            section = Section.objects.create(
-                section_name=parsed['section_name'][:60], school=school,
-                grade_level=grade_level, school_year=current_sy, is_active=True,
-            )
-            action = 'created'
-
-        if teacher_user:
-            _assign_class(section, subject, teacher_user, current_sy, created_by=request.user)
-
-        new_count = existing_count = elsewhere_count = 0
-        error_rows = []
-        seen = set()
-        for s in parsed['students']:
-            if s['student_id'] in seen:
-                continue
-            seen.add(s['student_id'])
-            try:
-                with transaction.atomic():
-                    student, _ = Student.objects.update_or_create(
-                        lrn=s['student_id'],
-                        defaults={'first_name': s['first_name'][:100], 'last_name': s['last_name'][:100]},
-                    )
-                    # A student has one enrollment per school year
-                    enrollment = Enrollment.objects.filter(student=student, school_year=current_sy).first()
-                    if enrollment and enrollment.section_id == section.id:
-                        if enrollment.status not in ACTIVE_ENROLLMENT:
-                            enrollment.status = 'Enrolled'
-                            enrollment.save()
-                        existing_count += 1
-                    elif enrollment:
-                        elsewhere_count += 1
-                    else:
-                        Enrollment.objects.create(
-                            student=student, section=section, school_year=current_sy,
-                            status='Enrolled', created_by=request.user,
-                        )
-                        new_count += 1
-            except Exception as e:
-                error_rows.append(f"Student {s['student_id']}: {e}")
-
-        section.current_enrollment_count = Enrollment.objects.filter(
-            section=section, school_year=current_sy, status__in=ACTIVE_ENROLLMENT
-        ).count()
-        section.save()
-
-    return {
-        'section': section, 'subject': subject, 'action': action,
-        'new': new_count, 'existing': existing_count, 'elsewhere': elsewhere_count, 'errors': error_rows,
-    }
-
 
 @registrar_required
 def upload_class_list(request):
@@ -462,8 +135,8 @@ def upload_class_list(request):
         return redirect('registrars:dashboard')
 
     if request.method == 'POST' and (request.FILES.get('sf1_file') or request.POST.get('action') == 'confirm_sf1'):
-        return views_enrollment.sf1_post(request, school, current_sy, teacher_options=_teacher_options(school, current_sy),
-                                         teacher_user=_school_teacher_user)
+        return views_enrollment.sf1_post(request, school, current_sy, teacher_options=staff.teacher_options(school, current_sy),
+                                         teacher_user=staff.school_teacher_user)
 
     if request.method == 'POST':
         confirming = request.POST.get('action') == 'confirm'
@@ -474,40 +147,34 @@ def upload_class_list(request):
         else:
             text, error = _read_upload(request)
 
-        parsed = _parse_class_list(text) if not error else None
-        if parsed and not parsed['has_student_header']:
-            error = 'This file has no "Student No." header row, so the student list could not be found.'
-        elif parsed and not parsed['students']:
-            error = 'No students were found under the "Student No." header.'
-        elif parsed and 'section_name' not in parsed['header']:
-            error = 'The file does not name a Section. Check the "Year, …, Section, …" row.'
-        elif parsed and 'subject_code' not in parsed['header']:
-            error = 'The file does not name a Subject Code. Check the "Program, …, Subject Code, …" row.'
+        parsed = class_lists.parse(text) if not error else None
+        if parsed:
+            error = class_lists.problem(parsed)
 
         if error:
             messages.error(request, error)
             return redirect('registrars:upload_class_list')
 
         if not confirming:
-            preview = _preview_class_list(school, current_sy, parsed)
+            preview = class_lists.preview(school, current_sy, parsed)
             return render(request, 'registrars/class_list/preview.html', {
                 'current_sy': current_sy,
                 'parsed': parsed,
                 'preview': preview,
                 'payload': text,
-                'teacher_options': _teacher_options(school, current_sy),
+                'teacher_options': staff.teacher_options(school, current_sy),
                 'file_name': request.FILES['csv_file'].name,
             })
 
         # ----- confirmed: import -----
-        if _preview_class_list(school, current_sy, parsed)['all_duplicate']:
+        if class_lists.preview(school, current_sy, parsed)['all_duplicate']:
             messages.error(request, f'Duplicated: the class {parsed["subject_code"]} of {parsed["section_name"]} and every learner in '
                                     'this file are already in ARMS, so nothing was imported.')
             return redirect('registrars:upload_class_list')
         choice = request.POST.get('teacher', '')
-        teacher_user = _school_teacher_user(school, choice)
+        teacher_user = staff.school_teacher_user(school, choice)
         try:
-            result = _import_class_list(request, school, current_sy, parsed, teacher_user)
+            result = class_lists.import_list(school, current_sy, parsed, teacher_user, request.user)
         except Exception as e:
             messages.error(request, f'Error processing file: {e}')
             return redirect('registrars:upload_class_list')
@@ -533,7 +200,7 @@ def upload_class_list(request):
 
         if choice == 'new':
             # Create the instructor's account next; it is assigned to this class on save.
-            first, last = _split_instructor_name(parsed['instructor_name'])
+            first, last = staff.split_instructor_name(parsed['instructor_name'])
             query = urlencode({'first_name': first, 'last_name': last, 'section': section.id, 'subject': subject.id})
             return redirect(f"{reverse('registrars:teacher_create')}?{query}")
         if not teacher_user:
@@ -553,60 +220,7 @@ def section_list(request):
     """View all sections with enrollment counts and teacher assignments."""
     school = request.user.profile.school
     current_sy = _current_school_year(school)
-
-    sections = Section.objects.filter(
-        school=school, school_year=current_sy,
-    ).select_related('grade_level', 'adviser').order_by('grade_level__sort_order', 'section_name')
-
-    enrolled = dict(
-        Enrollment.objects.filter(section__in=sections, school_year=current_sy, status__in=ACTIVE_ENROLLMENT)
-        .values_list('section_id').annotate(total=Count('id'))
-    )
-    by_section = {}
-    for a in ClassAssignment.objects.filter(
-        section__in=sections, school_year=current_sy, is_active=True
-    ).select_related('teacher', 'subject'):
-        by_section.setdefault(a.section_id, []).append(a)
-
-    section_data = []
-    for s in sections:
-        enrolled_count = enrolled.get(s.id, 0)
-        teachers_list, subjects_list, seen_teachers = [], [], set()
-        for a in by_section.get(s.id, []):
-            if a.teacher_id not in seen_teachers:
-                teachers_list.append({'name': a.teacher.get_full_name() or a.teacher.username, 'email': a.teacher.email})
-                seen_teachers.add(a.teacher_id)
-            subjects_list.append({'code': a.subject.subject_code, 'name': a.subject.subject_name})
-
-        is_full = enrolled_count >= s.max_capacity if s.max_capacity > 0 else False
-        section_data.append({
-            'section': s,
-            'enrolled_count': enrolled_count,
-            'max_capacity': s.max_capacity,
-            'fill': min(100, round(enrolled_count * 100 / s.max_capacity)) if s.max_capacity else 0,
-            'teachers': teachers_list,
-            'subjects': sorted(subjects_list, key=lambda x: x['code']),
-            'adviser': (s.adviser.get_full_name() or s.adviser.username) if s.adviser_id else '',
-            'is_full': is_full,
-            'is_empty': enrolled_count == 0,
-            'status': 'empty' if enrolled_count == 0 else ('full' if is_full else 'active'),
-        })
-
-    total_sections = len(section_data)
-    sections_with_students = sum(1 for s in section_data if s['enrolled_count'] > 0)
-    context = {
-        'sections': section_data,
-        'current_sy': current_sy,
-        'total_sections': total_sections,
-        'sections_with_students': sections_with_students,
-        'sections_empty': total_sections - sections_with_students,
-        'total_enrolled': sum(s['enrolled_count'] for s in section_data),
-        'sections_without_teacher': sum(1 for s in section_data if not s['teachers']),
-        'sections_full': sum(1 for s in section_data if s['is_full']),
-        'grade_levels': sorted({(s['section'].grade_level.sort_order if s['section'].grade_level_id else 999,
-                                 s['section'].grade_level.grade_name if s['section'].grade_level_id else 'No grade level') for s in section_data}),
-    }
-    return render(request, 'registrars/sections/list.html', context)
+    return render(request, 'registrars/sections/list.html', section_service.section_rows(school, current_sy))
 
 
 def _school_section(request, section_id):
@@ -621,135 +235,65 @@ def section_detail(request, section_id):
     """Roster, classes and teacher assignment for one section."""
     school = request.user.profile.school
     section = _school_section(request, section_id)
-    sy = section.school_year
 
     if request.method == 'POST':
         action = request.POST.get('action')
 
         if action in ('assign_teacher', 'add_class'):
-            teacher = _school_teacher_user(school, request.POST.get('teacher'))
-            subject_id = request.POST.get('subject', '')
-            subject = Subject.objects.filter(id=subject_id, school=school).first() if subject_id.isdigit() else None
+            teacher = staff.school_teacher_user(school, request.POST.get('teacher'))
+            subject = section_service.school_subject(school, request.POST.get('subject', ''))
             if not teacher:
                 messages.error(request, 'Choose an active teacher of your school.')
             elif not subject:
                 messages.error(request, 'Choose a subject.')
             else:
-                _assign_class(section, subject, teacher, sy, created_by=request.user)
+                staff.assign_class(section, subject, teacher, section.school_year, created_by=request.user)
                 _log(request, 'ASSIGN_TEACHER', section.id,
                      f'{teacher.username} -> {subject.subject_code} — {section.section_name}', 'Section')
                 messages.success(request, f'{subject.subject_code} is now handled by {teacher.get_full_name() or teacher.username}.')
 
         elif action == 'remove_class':
-            assignment_id = request.POST.get('assignment', '')
-            assignment = ClassAssignment.objects.filter(
-                id=assignment_id, section=section, school_year=sy, is_active=True
-            ).select_related('subject').first() if assignment_id.isdigit() else None
+            assignment = section_service.remove_class(section, request.POST.get('assignment', ''))
             if assignment:
-                assignment.is_active = False
-                assignment.save(update_fields=['is_active', 'updated_at'])
                 messages.success(request, f"{assignment.subject.subject_code} removed from this section's classes.")
 
         elif action == 'set_adviser':
             adviser_id = request.POST.get('teacher')
-            adviser = _school_teacher_user(school, adviser_id) if adviser_id else None
+            adviser = staff.school_teacher_user(school, adviser_id) if adviser_id else None
             if adviser_id and not adviser:
                 messages.error(request, 'Choose an active teacher of your school.')
             else:
-                section.adviser = adviser
-                section.save(update_fields=['adviser'])
+                section_service.set_adviser(section, adviser)
                 messages.success(request, f'Adviser set to {adviser.get_full_name()}.' if adviser else 'Adviser cleared.')
 
         elif action in ('move_student', 'drop_student', 'restore_student'):
-            enrollment_id = request.POST.get('enrollment', '')
-            enrollment = Enrollment.objects.filter(
-                id=enrollment_id, section=section, school_year=sy
-            ).select_related('student').first() if enrollment_id.isdigit() else None
+            enrollment = section_service.section_enrollment(section, request.POST.get('enrollment', ''))
             if not enrollment:
                 messages.error(request, 'That student is not in this section.')
             elif action == 'move_student':
-                target_id = request.POST.get('target', '')
-                target = Section.objects.filter(
-                    id=target_id, school=school, school_year=sy
-                ).exclude(id=section.id).first() if target_id.isdigit() else None
+                target = section_service.move_target(school, section, request.POST.get('target', ''))
                 if not target:
                     messages.error(request, 'Choose a section to move the student to.')
                 else:
-                    enrollment.section = target
-                    enrollment.updated_by = request.user
-                    enrollment.save()
-                    # Enrollment.save() only refreshes the count of the new section
-                    Section.objects.filter(id=section.id).update(current_enrollment_count=Enrollment.objects.filter(
-                        section=section, status__in=ACTIVE_ENROLLMENT).count())
+                    section_service.move_learner(enrollment, section, target, request.user)
                     _log(request, 'MOVE_STUDENT', enrollment.id,
                          f'{enrollment.student.lrn}: {section.section_name} -> {target.section_name}', 'Enrollment')
                     messages.success(request, f'{enrollment.student.last_name}, {enrollment.student.first_name} moved to {target.section_name}.')
             else:
                 new_status = 'Dropped' if action == 'drop_student' else 'Enrolled'
-                enrollment.updated_by = request.user
-                enrollment.set_status(new_status, changed_by=request.user, reason=request.POST.get('reason', '').strip()[:255])
+                section_service.set_learner_status(enrollment, new_status, request.user, request.POST.get('reason', '').strip()[:255])
                 _log(request, 'UPDATE_ENROLLMENT', enrollment.id, f'{enrollment.student.lrn} -> {new_status}', 'Enrollment')
                 verb = 'dropped from' if new_status == 'Dropped' else 'restored to'
                 messages.success(request, f'{enrollment.student.last_name}, {enrollment.student.first_name} {verb} {section.section_name}.')
 
         return redirect('registrars:section_detail', section_id=section.id)
 
-    enrollments = list(
-        Enrollment.objects.filter(section=section, school_year=sy)
-        .select_related('student').order_by('student__last_name', 'student__first_name')
-    )
-    assignments = list(
-        ClassAssignment.objects.filter(section=section, school_year=sy, is_active=True)
-        .select_related('teacher', 'subject').order_by('subject__subject_code')
-    )
-    teacher_options = _teacher_options(school, sy)
-    load = {o['user_id']: o for o in teacher_options}
-    for a in assignments:
-        a.teacher_load = load.get(a.teacher_id)
-
-    assigned_subject_ids = {a.subject_id for a in assignments}
-    active = [e for e in enrollments if e.status in ACTIVE_ENROLLMENT]
-    # DepEd class list order: males, then females, each by surname
-    enrollments.sort(key=lambda e: (0 if (e.student.sex or '').upper().startswith('M') else 1,
-                                    e.student.last_name.casefold(), e.student.first_name.casefold()))
-    return render(request, 'registrars/sections/detail.html', {
-        'section': section,
-        'current_sy': sy,
-        'enrollments': enrollments,
-        'active_count': len(active),
-        'inactive_count': len(enrollments) - len(active),
-        'males': sum(1 for e in active if (e.student.sex or '').upper().startswith('M')),
-        'females': sum(1 for e in active if (e.student.sex or '').upper().startswith('F')),
-        'teacher_count': len({a.teacher_id for a in assignments}),
-        'assignments': assignments,
-        'teacher_options': teacher_options,
-        'available_subjects': Subject.objects.filter(school=school, is_active=True)
-            .exclude(id__in=assigned_subject_ids).order_by('subject_code'),
-        'other_sections': Section.objects.filter(school=school, school_year=sy, is_active=True).select_related('grade_level')
-            .exclude(id=section.id).order_by('grade_level__sort_order', 'section_name'),
-    })
+    return render(request, 'registrars/sections/detail.html', section_service.detail(school, section))
 
 
 # =============================================================================
-# TEACHER ACCOUNTS
+# TEACHER ACCOUNTS  (the accounts and loads are in registrars/services/staff.py)
 # =============================================================================
-
-# Words that start a Filipino or Spanish surname: "Dela Cruz", "De los Reyes", "San Jose", "Sta. Maria".
-_SURNAME_PARTICLES = {'de', 'del', 'dela', 'della', 'delos', 'de los', 'la', 'los', 'las', 'san', 'santa', 'santo', 'sta', 'sto',
-                      'da', 'das', 'do', 'dos', 'van', 'von', 'mac', 'mc'}
-
-
-def _split_instructor_name(full_name):
-    """'Juan M. Dela Cruz' -> ('Juan', 'Dela Cruz'); middle initials are dropped and surname particles stay with the surname."""
-    parts = full_name.replace(',', ' ').split()
-    if len(parts) < 2:
-        return full_name.strip(), ''
-    start = len(parts) - 1
-    while start > 1 and parts[start - 1].lower().strip('.') in _SURNAME_PARTICLES:
-        start -= 1
-    given = [p for p in parts[:start] if len(p.strip('.')) > 1] or parts[:1]
-    return ' '.join(given), ' '.join(parts[start:])
-
 
 def _school_teacher(request, profile_id):
     return get_object_or_404(
@@ -769,60 +313,13 @@ def _pending_class(request, school, current_sy):
     return {'section': section, 'subject': subject} if section and subject else None
 
 
-def _create_teacher(school, data):
-    """Create a teacher account from cleaned TeacherAccountForm data.
-
-    Returns (user, profile, temporary password). The teacher must replace the
-    temporary password at first sign-in.
-    """
-    password = secrets.token_urlsafe(9)
-    with transaction.atomic():
-        user = User.objects.create_user(
-            username=data['email'], email=data['email'], password=password,
-            first_name=data['first_name'], last_name=data['last_name'],
-        )
-        profile = user.profile  # created by the post_save signal
-        profile.role = 'teacher'
-        profile.school = school
-        profile.employee_number = data['employee_number'] or None
-        profile.designation = data['designation'] or 'Teacher'
-        profile.position_title = data['designation'] or 'Teacher'
-        profile.teaching_area = data['teaching_area']
-        profile.employment_status = 'Regular_Permanent'
-        profile.institutional_email = data['email']
-        profile.must_change_password = True
-        if data['email'].endswith('@deped.gov.ph'):
-            profile.deped_email = data['email']
-        profile.save()
-        user.groups.add(Group.objects.get_or_create(name='Teacher')[0])
-    return user, profile, password
-
-
 @registrar_required
 @cache_page_for_user()
 def teacher_list(request):
     """Teacher accounts of the registrar's school with their classes this school year."""
     school = request.user.profile.school
     current_sy = _current_school_year(school)
-
-    teachers = list(
-        UserProfile.objects.filter(role='teacher', school=school)
-        .select_related('user').order_by('-is_active', 'user__last_name', 'user__first_name')
-    )
-    classes = {}
-    if current_sy:
-        assignments = ClassAssignment.objects.filter(
-            school_year=current_sy, section__school=school, is_active=True
-        ).select_related('section', 'subject')
-        for a in assignments:
-            classes.setdefault(a.teacher_id, []).append(f'{a.subject.subject_code} — {a.section.section_name}')
-    load = {o['user_id']: o for o in _teacher_options(school, current_sy)}
-    for t in teachers:
-        t.classes = sorted(classes.get(t.user_id, []))
-        t.account_active = t.is_active and t.user.is_active
-        t.load = load.get(t.user_id)
-        # share of a full DepEd teaching load (6 hours a day, 30 a week)
-        t.load_percent = min(100, round(t.load['minutes'] * 100 / (30 * 60))) if t.load else 0
+    teachers = staff.teacher_rows(school, current_sy)
 
     active = [t for t in teachers if t.account_active]
     return render(request, 'registrars/teachers/list.html', {
@@ -849,10 +346,10 @@ def teacher_create(request):
         'designation': 'Teacher',
     })
     if request.method == 'POST' and form.is_valid():
-        user, profile, password = _create_teacher(school, form.cleaned_data)
+        user, profile, password = staff.create_teacher(school, form.cleaned_data)
         assigned = ''
         if pending:
-            _assign_class(pending['section'], pending['subject'], user, current_sy, created_by=request.user)
+            staff.assign_class(pending['section'], pending['subject'], user, current_sy, created_by=request.user)
             assigned = f" and assigned to {pending['subject'].subject_code} in {pending['section'].section_name}"
 
         _log(request, 'CREATE_USER', profile.id, f'Created teacher account {user.username}{assigned}')
@@ -874,58 +371,6 @@ def teacher_create(request):
     })
 
 
-TEACHER_IMPORT_COLUMNS = ['first_name', 'last_name', 'email', 'employee_number', 'position', 'teaching_area']
-
-
-def _teacher_import_rows(school, raw_rows):
-    """Validate teacher rows as one batch (addresses and employee numbers must not collide). No teacher twice (objective
-    1): a name that already has a teacher account in the school, or that the file lists twice, is Duplicated."""
-    reserved, seen_employee, seen_names, results = set(), set(), {}, []
-    accounts = {}                                     # every account of the school, whatever its role: one person, one account
-    for first, last, username, role in UserProfile.objects.filter(school=school).values_list(
-            'user__first_name', 'user__last_name', 'user__username', 'role'):
-        accounts.setdefault((' '.join((first or '').lower().split()), ' '.join((last or '').lower().split())),
-                            f'{username}, {dict(UserProfile.ROLE_CHOICES).get(role, role)}')
-    for raw in raw_rows:
-        data = {
-            'first_name': raw.get('first_name', ''),
-            'last_name': raw.get('last_name', ''),
-            'email': raw.get('email', ''),
-            'employee_number': raw.get('employee_number', ''),
-            'designation': raw.get('position', '') or raw.get('designation', ''),
-            'teaching_area': raw.get('teaching_area', ''),
-        }
-        data = {k: str(v or '').strip() for k, v in data.items()}
-        form = TeacherAccountForm(data, school=school, reserved=reserved)
-        errors = []
-        if form.is_valid():
-            cleaned = form.cleaned_data
-            name = (cleaned['first_name'].lower(), cleaned['last_name'].lower())
-            if name in accounts:
-                errors.append(f'Duplicated: {cleaned["first_name"]} {cleaned["last_name"]} already has an account ({accounts[name]}).')
-            elif name in seen_names:
-                errors.append(f'Duplicated: {cleaned["first_name"]} {cleaned["last_name"]} is listed twice in this file (row {seen_names[name]}).')
-            elif cleaned['employee_number'] and cleaned['employee_number'] in seen_employee:
-                errors.append('Duplicated: this employee number is listed twice in this file.')
-            else:
-                seen_names[name] = len(results) + 1
-                reserved.add(cleaned['email'])
-                if cleaned['employee_number']:
-                    seen_employee.add(cleaned['employee_number'])
-        else:
-            for field, field_errors in form.errors.items():
-                label = '' if field == '__all__' else f'{field.replace("_", " ").capitalize()}: '
-                errors.extend(f'{label}{e}' for e in field_errors)
-        results.append({
-            'data': data,
-            'cleaned': form.cleaned_data if not errors else None,
-            'email': form.cleaned_data.get('email', '') if not errors else data['email'],
-            'generated': not errors and not data['email'],
-            'errors': errors,
-        })
-    return results
-
-
 @registrar_required
 def teacher_import(request):
     """Create many teacher accounts from SF7, the ARMS template or a CSV: upload -> review -> confirm -> credentials."""
@@ -935,7 +380,7 @@ def teacher_import(request):
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="teachers_template.csv"'
         writer = csv.writer(response)
-        writer.writerow(TEACHER_IMPORT_COLUMNS)
+        writer.writerow(staff.TEACHER_IMPORT_COLUMNS)
         writer.writerow(['Maria Clara', 'Dela Cruz', '', 'EMP-0001', 'Teacher II', 'Mathematics'])
         writer.writerow(['Jose', 'Rizal', 'jose.rizal@example.com', '', 'Teacher I', 'Filipino'])
         return response
@@ -954,14 +399,7 @@ def teacher_import(request):
             messages.error(request, 'The teacher list could not be read again. Please upload it once more.')
             return redirect('registrars:teacher_import')
 
-        created, skipped = [], []
-        with transaction.atomic():
-            for row in _teacher_import_rows(school, raw_rows[:500]):
-                if row['errors']:
-                    skipped.append(row)
-                    continue
-                user, profile, password = _create_teacher(school, row['cleaned'])
-                created.append({'name': user.get_full_name(), 'username': user.username, 'password': password})
+        created, skipped = staff.create_teachers(school, raw_rows)
         if created:
             _log(request, 'CREATE_USER', '', f'Bulk import created {len(created)} teacher accounts')
         return render(request, 'registrars/teachers/import_result.html', {
@@ -976,7 +414,7 @@ def teacher_import(request):
             messages.error(request, str(exc))
             return redirect('registrars:teacher_import')
 
-        results = _teacher_import_rows(school, rows)
+        results = staff.import_rows(school, rows)
         return render(request, 'registrars/teachers/import_preview.html', {
             'results': results,
             'ready_count': sum(1 for r in results if not r['errors']),
@@ -987,7 +425,7 @@ def teacher_import(request):
         })
 
     return render(request, 'registrars/teachers/import.html', {
-        'school': school, 'email_domain': school_email_domain(school), 'columns': TEACHER_IMPORT_COLUMNS,
+        'school': school, 'email_domain': school_email_domain(school), 'columns': staff.TEACHER_IMPORT_COLUMNS,
     })
 
 
@@ -995,11 +433,7 @@ def teacher_import(request):
 def teacher_reset_password(request, profile_id):
     if request.method == 'POST':
         teacher = _school_teacher(request, profile_id)
-        password = secrets.token_urlsafe(9)
-        teacher.user.set_password(password)
-        teacher.user.save()
-        teacher.must_change_password = True
-        teacher.save(update_fields=['must_change_password', 'updated_at'])
+        password = staff.reset_password(teacher)
         _log(request, 'RESET_PASSWORD', teacher.id, f'Reset password of {teacher.user.username}')
         messages.success(
             request,
@@ -1013,11 +447,7 @@ def teacher_reset_password(request, profile_id):
 def teacher_toggle_status(request, profile_id):
     if request.method == 'POST':
         teacher = _school_teacher(request, profile_id)
-        teacher.is_active = not (teacher.is_active and teacher.user.is_active)
-        teacher.user.is_active = teacher.is_active
-        teacher.user.save()
-        teacher.save()
-        state = 'activated' if teacher.is_active else 'deactivated'
+        state = staff.toggle(teacher)
         _log(request, 'UPDATE_USER', teacher.id, f'{state.capitalize()} teacher account {teacher.user.username}')
         messages.success(request, f'{teacher.full_name} {state}.')
     return redirect('registrars:teacher_list')
@@ -1033,111 +463,14 @@ def teacher_email_preview(request):
 
 
 # =============================================================================
-# GRADE VALIDATION & PERIOD LOCK
+# GRADE VALIDATION & PERIOD LOCK  (the rules are in registrars/services/grade_validation.py)
 # =============================================================================
-# A class reaches the registrar when its teacher submits it with every learner graded. The registrar
-# validates it once the automatic checks (grades.review) pass, or returns it with a note; the teacher
-# and the School Head are told either way. Locking a period makes its validated grades final.
-
-GRADE_STATES = {          # label, pill tone, what it means
-    'not_started': ('Not started', 'muted', 'No grades yet.'),
-    'encoding': ('Teacher encoding', 'warn', 'Some learners still have no grade.'),
-    'ready': ('Not submitted', 'warn', 'Every learner has a grade, but the teacher has not submitted them yet.'),
-    'submitted': ('Ready to validate', 'info', 'The teacher submitted every grade.'),
-    'returned': ('Returned', 'risk', 'Sent back to the teacher for correction.'),
-    'validated': ('Validated', 'good', 'Validated. The teacher can no longer change these grades.'),
-    'locked': ('Finalized', 'good', 'The period is locked, so these grades are final.'),
-}
-STATE_FILTERS = (('submitted', 'Ready to validate'), ('ready', 'Not submitted'), ('encoding', 'Teacher encoding'),
-                 ('returned', 'Returned'), ('not_started', 'Not started'), ('validated', 'Validated'), ('locked', 'Finalized'))
-WAITING_ON_TEACHER = ('not_started', 'encoding', 'ready')
-
-
-def _class_name(a):
-    return f'{a.section.grade_level.grade_name} {a.section.section_name} · {a.subject.subject_code}'
-
-
-def _class_grades(assignment, period):
-    """The class's grades in a period, for its enrolled learners (grades of learners who left are not acted on)."""
-    return GradeComponent.objects.filter(quarter=period, subject=assignment.subject, enrollment__section=assignment.section,
-                                         enrollment__status__in=ACTIVE_ENROLLMENT)
-
-
-def _teacher_class_url(assignment):
-    return f"{reverse('teachers:class_record_list')}#class-{assignment.id}"
-
 
 def _selected_period(request, current_sy):
     periods = list(Quarter.objects.filter(school_year=current_sy).order_by('quarter_number')) if current_sy else []
     chosen = request.GET.get('period') or request.POST.get('period')
     period = next((p for p in periods if str(p.id) == str(chosen)), None) or P.current(periods)
     return periods, period
-
-
-def _grade_overview(school, current_sy, period, periods):
-    """Every active class graded in the period (a Senior High class only in its semester), with its state and checks."""
-    assignments = [a for a in ClassAssignment.objects.filter(school_year=current_sy, section__school=school, is_active=True)
-                   .select_related('section', 'section__grade_level', 'subject', 'subject__subject_family', 'teacher', 'semester')
-                   .order_by('section__grade_level__sort_order', 'section__section_name', 'subject__subject_code')
-                   if period in P.for_class(a, periods)]
-    reviews = review_classes(assignments, period, school.passing_grade, grading_policy.key_of(school))
-    rows = []
-    for a in assignments:
-        review = reviews[a.id]
-        label, tone, hint = GRADE_STATES[review['state']]
-        rows.append({
-            'assignment': a, 'review': review, 'state': review['state'], 'label': label, 'tone': tone, 'hint': hint,
-            'enrolled': review['enrolled'], 'encoded': review['graded'],
-            'percent': min(round(review['graded'] * 100 / review['enrolled']), 100) if review['enrolled'] else 0,
-            'clean': review['can_validate'] and not review['warnings'],
-        })
-    return rows
-
-
-def _who(request):
-    return request.user.get_full_name() or request.user.username
-
-
-def _plural(n, many='es', one=''):
-    return one if n == 1 else many
-
-
-def _validate(request, assignment, period, tell_heads=True):
-    """Validate the class's submitted grades; tell the teacher (and the School Head)."""
-    count = _class_grades(assignment, period).filter(validation_status='Submitted').update(
-        validation_status='Validated', validated_by=request.user, validation_date=timezone.now(), validation_notes='')
-    where = _class_name(assignment)
-    _log(request, 'VALIDATE_GRADES', assignment.id, f'Validated {where} ({P.name(period)}), {count} grades', 'ClassAssignment')
-    notify([assignment.teacher], 'GRADE_VALIDATED', f'Validated: {where}',
-           f'{_who(request)} validated your {P.name(period)} grades for {count} learner{_plural(count, "s")}.',
-           _teacher_class_url(assignment), priority='Low', assignment_id=assignment.id)
-    if tell_heads:
-        notify_school_heads(assignment.section.school, 'GRADE_VALIDATED', f'Grades validated: {where}',
-                            f'{_who(request)} validated {P.name(period)} grades for {count} learners.',
-                            subject_view_url(assignment.subject_id, period), priority='Low')
-    return count
-
-
-def _reminder_text(review, period):
-    due = P.due_text(period)
-    word = P.name(period)
-    return {
-        'not_started': f'No {word} grades yet for this class.{due}',
-        'encoding': f'{review["missing"]} of {review["enrolled"]} learners still have no {word} grade.{due}',
-        'ready': f'Every learner has a {word} grade. Please submit them for validation.{due}',
-    }.get(review['state'])
-
-
-def _why_not(review):
-    if review['state'] == 'submitted':
-        return 'These grades did not pass every check. Return them to the teacher with a note on what to correct.'
-    return {
-        'ready': 'The teacher has not submitted these grades yet. You can send a reminder.',
-        'encoding': 'Not every learner has a grade yet.',
-        'not_started': 'There are no grades to validate yet.',
-        'returned': 'These grades are back with the teacher for correction.',
-        'validated': 'These grades are already validated.',
-    }.get(review['state'], 'These grades cannot be validated now.')
 
 
 @registrar_required
@@ -1152,73 +485,37 @@ def grade_validation(request):
     if request.method == 'POST' and period:
         action = request.POST.get('action')
         word = P.name(period)
-        period_grades = GradeComponent.objects.filter(quarter=period, enrollment__section__school=school)
-        now = timezone.now()
         if action == 'lock':
-            period.is_grades_locked, period.locked_by, period.locked_at = True, request.user, now
-            period.save()
-            following = P.current(Quarter.objects.filter(school_year=current_sy).order_by('quarter_number'))
-            P.mark_current(following)
-            period_grades.filter(validation_status='Validated').update(validation_status='Finalized')
-            period_grades.update(is_locked=True, locked_by=request.user, locked_at=now)
+            following = gv.lock(school, current_sy, period, request.user)
             _log(request, 'LOCK_GRADES', period.id, f'Locked grades for {word} {current_sy.year_label}', 'Quarter')
-            notify_school_heads(school, 'GRADE_VALIDATED', f'{word} grades are locked',
-                                f'{_who(request)} locked {word}, SY {current_sy.year_label}. The grades are final.',
-                                reverse('heads-ai-dashboard'))
-            # final grades are what the grade forecaster learns from: retrain it in the background
-            from ml_engine import training
-            training.start(f'{school.short_name or school.school_name}: {word}, SY {current_sy.year_label} locked', by=_who(request))
             messages.success(request, f'{word} is locked. Teachers can no longer change its grades.'
                              + (f' {P.name(following)} is now the current {P.word(school, [period]).lower()}.' if following.pk != period.pk else ''))
         elif action == 'unlock':
-            period.is_grades_locked, period.locked_by, period.locked_at = False, None, None
-            period.save()
-            P.mark_current(period)
-            period_grades.update(is_locked=False, locked_by=None, locked_at=None)
-            period_grades.filter(validation_status='Finalized').update(validation_status='Validated')
+            gv.unlock(school, period, request.user)
             _log(request, 'UNLOCK_GRADES', period.id, f'Unlocked grades for {word} {current_sy.year_label}', 'Quarter')
-            notify_school_heads(school, 'GRADE_RETURNED', f'{word} grades were unlocked',
-                                f'{_who(request)} unlocked {word} so grades can be corrected.',
-                                reverse('heads-ai-dashboard'))
             messages.success(request, f'{word} is unlocked and is the current {P.word(school, [period]).lower()} again.')
         elif period.is_grades_locked:
             messages.error(request, f'{word} is locked. Unlock it to change validation.')
         elif action == 'validate_all':
-            rows = _grade_overview(school, current_sy, period, periods)
-            done = [r['assignment'] for r in rows if r['state'] == 'submitted' and r['clean']]
-            held = sum(1 for r in rows if r['state'] == 'submitted' and not r['clean'])
-            for a in done:
-                _validate(request, a, period, tell_heads=False)
+            ready, held = gv.ready_to_validate(school, current_sy, period, periods)
+            for a in ready:
+                count = gv.validate(a, period, request.user, tell_heads=False)
+                _log(request, 'VALIDATE_GRADES', a.id, f'Validated {gv.class_name(a)} ({word}), {count} grades', 'ClassAssignment')
+            done = len(ready)
             if done:
-                notify_school_heads(school, 'GRADE_VALIDATED', f'{word}: {len(done)} class{_plural(len(done))} validated',
-                                    f'{_who(request)} validated {len(done)} submitted class{_plural(len(done))} '
-                                    f'that passed every check for {word}.', reverse('heads-ai-dashboard'), priority='Low')
-                messages.success(request, f'{len(done)} class{_plural(len(done))} validated for {word}.' +
-                                 (f' {held} submitted class{_plural(held)} need{_plural(held, "", "s")} a closer look first.' if held else ''))
+                gv.tell_heads_validated(school, period, done, request.user)
+                messages.success(request, f'{done} class{plural(done)} validated for {word}.' +
+                                 (f' {held} submitted class{plural(held)} need{plural(held, "", "s")} a closer look first.' if held else ''))
             elif held:
-                messages.info(request, f'Nothing was validated: the {held} submitted class{_plural(held)} '
-                                       f'{_plural(held, "have", "has")} checks to look at. Open each one to review it.')
+                messages.info(request, f'Nothing was validated: the {held} submitted class{plural(held)} '
+                                       f'{plural(held, "have", "has")} checks to look at. Open each one to review it.')
             else:
                 messages.info(request, 'No class is waiting for validation. Classes appear here once their teachers submit them.')
         elif action == 'remind_all':
-            by_teacher = {}
-            for r in _grade_overview(school, current_sy, period, periods):
-                if r['state'] in WAITING_ON_TEACHER and r['assignment'].teacher_id:
-                    by_teacher.setdefault(r['assignment'].teacher, []).append(r)
-            sent = 0
-            for teacher, rows in by_teacher.items():
-                if sent_recently(teacher, 'GRADE_DEADLINE_REMINDER', None, 'Reminder:'):
-                    continue
-                names = ', '.join(_class_name(r['assignment']) for r in rows[:4]) + (f' and {len(rows) - 4} more' if len(rows) > 4 else '')
-                notify([teacher], 'GRADE_DEADLINE_REMINDER',
-                       f'Reminder: {len(rows)} class{_plural(len(rows))} to submit for {word}',
-                       f'Please complete and submit the {word} grades of {names}.{P.due_text(period)}',
-                       reverse('teachers:class_record_list'), priority='High' if P.deadline_info(period)[1] else 'Normal')
-                sent += 1
-            skipped = len(by_teacher) - sent
+            sent, skipped = gv.remind_all(school, current_sy, period, periods)
             if sent:
                 _log(request, 'REMIND_TEACHERS', period.id, f'Reminded {sent} teacher(s) about {word} grades', 'Quarter')
-                messages.success(request, f'Reminder sent to {sent} teacher{_plural(sent, "s")}.' +
+                messages.success(request, f'Reminder sent to {sent} teacher{plural(sent, "s")}.' +
                                  (f' {skipped} already got one in the last 12 hours.' if skipped else ''))
             elif skipped:
                 messages.info(request, 'Every teacher with classes to submit already got a reminder in the last 12 hours.')
@@ -1226,35 +523,8 @@ def grade_validation(request):
                 messages.info(request, 'No teacher has classes waiting to be submitted.')
         return redirect(f"{reverse('registrars:grade_validation')}?period={period.id}")
 
-    rows = _grade_overview(school, current_sy, period, periods) if period else []
-    counts = {}
-    for row in rows:
-        counts[row['state']] = counts.get(row['state'], 0) + 1
-    filters = [{'key': key, 'label': label, 'count': counts.get(key, 0)} for key, label in STATE_FILTERS if counts.get(key)]
-    section_choices = {}
-    for row in rows:                        # the section filter: each section once, in the order of the list
-        s = row['assignment'].section
-        section_choices.setdefault(s.id, f'{s.grade_level.grade_name} {s.section_name}')
-    encode_days, encode_overdue = P.deadline_info(period) if period else (None, False)
-    validate_days, validate_overdue = P.deadline_info(period, field='grade_validation_deadline') if period else (None, False)
-    return render(request, 'registrars/grades/validation.html', {
-        'current_sy': current_sy,
-        'periods': [{'period': p, 'name': P.name(p), 'current': p == P.current(periods)} for p in periods],
-        'period': period,
-        'period_name': P.name(period),
-        'rows': rows,
-        'counts': counts,
-        'filters': filters,
-        'section_choices': list(section_choices.items()),
-        'clean_count': sum(1 for r in rows if r['state'] == 'submitted' and r['clean']),
-        'held_count': sum(1 for r in rows if r['state'] == 'submitted' and not r['clean']),
-        'waiting_count': sum(1 for r in rows if r['state'] in WAITING_ON_TEACHER),
-        'waiting_teachers': len({r['assignment'].teacher_id for r in rows if r['state'] in WAITING_ON_TEACHER and r['assignment'].teacher_id}),
-        'pending_count': len(rows) - counts.get('validated', 0) - counts.get('locked', 0),
-        'done_count': counts.get('validated', 0) + counts.get('locked', 0),
-        'encode_days': encode_days, 'encode_overdue': encode_overdue,
-        'validate_days': validate_days, 'validate_overdue': validate_overdue,
-    })
+    rows = gv.overview(school, current_sy, period, periods) if period else []
+    return render(request, 'registrars/grades/validation.html', {'current_sy': current_sy, **gv.summary(rows, period, periods)})
 
 
 @registrar_required
@@ -1268,7 +538,7 @@ def grade_class_detail(request, assignment_id, period_id):
     )
     period = get_object_or_404(Quarter, id=period_id, school_year=assignment.school_year)
     review = review_classes([assignment], period, school.passing_grade, grading_policy.key_of(school))[assignment.id]
-    where, word = _class_name(assignment), P.name(period)
+    where, word = gv.class_name(assignment), P.name(period)
 
     if request.method == 'POST':
         action = request.POST.get('action')
@@ -1276,12 +546,13 @@ def grade_class_detail(request, assignment_id, period_id):
             messages.error(request, f'{word} is locked. Unlock it to change validation.')
         elif action == 'validate':
             if not review['can_validate']:
-                messages.error(request, _why_not(review))
+                messages.error(request, gv.why_not(review))
             elif review['warnings'] and request.POST.get('reviewed') != '1':
                 messages.error(request, 'Confirm that you have looked at the warnings before validating.')
             else:
-                count = _validate(request, assignment, period)
-                messages.success(request, f'{where}: {count} {word} grade{_plural(count, "s")} validated.')
+                count = gv.validate(assignment, period, request.user)
+                _log(request, 'VALIDATE_GRADES', assignment.id, f'Validated {where} ({word}), {count} grades', 'ClassAssignment')
+                messages.success(request, f'{where}: {count} {word} grade{plural(count, "s")} validated.')
         elif action == 'return':
             note = request.POST.get('note', '').strip()[:1000]
             if not note:
@@ -1289,29 +560,19 @@ def grade_class_detail(request, assignment_id, period_id):
             elif not review['graded']:
                 messages.error(request, 'There are no grades to return yet.')
             else:
-                count = _class_grades(assignment, period).exclude(validation_status='Finalized').update(
-                    validation_status='Returned', validated_by=request.user, validation_date=timezone.now(), validation_notes=note)
+                count = gv.return_grades(school, assignment, period, review, note, request.user)
                 _log(request, 'RETURN_GRADES', assignment.id, f'Returned {where} ({word}): {note}', 'ClassAssignment')
-                notify([assignment.teacher], 'GRADE_RETURNED', f'Returned: {where}',
-                       f'{_who(request)} returned your {word} grades for correction: {note}',
-                       _teacher_class_url(assignment), priority='High', assignment_id=assignment.id)
-                notify_school_heads(school, 'GRADE_RETURNED', f'Grades returned: {where}',
-                                    f'{_who(request)} returned {word} grades to '
-                                    f'{review["teacher"] or "the teacher"} for correction: {note}',
-                                    subject_view_url(assignment.subject_id, period))
-                messages.success(request, f'{count} grade{_plural(count, "s")} returned to {review["teacher"] or "the teacher"} with your note.')
+                messages.success(request, f'{count} grade{plural(count, "s")} returned to {review["teacher"] or "the teacher"} with your note.')
         elif action == 'remind':
-            text = _reminder_text(review, period)
+            text = gv.reminder_text(review, period)
             if not assignment.teacher_id:
                 messages.error(request, 'This class has no teacher to remind.')
             elif not text:
                 messages.info(request, 'There is nothing to remind the teacher about.')
-            elif sent_recently(assignment.teacher, 'GRADE_DEADLINE_REMINDER', assignment.id, 'Reminder:'):
+            elif gv.reminded_recently(assignment):
                 messages.info(request, 'A reminder about this class already went out in the last 12 hours.')
             else:
-                notify([assignment.teacher], 'GRADE_DEADLINE_REMINDER', f'Reminder: {where}', text,
-                       _teacher_class_url(assignment), priority='High' if P.deadline_info(period)[1] else 'Normal',
-                       assignment_id=assignment.id)
+                gv.remind(assignment, period, text)
                 _log(request, 'REMIND_TEACHER', assignment.id, f'Reminded the teacher of {where} ({word})', 'ClassAssignment')
                 messages.success(request, f'Reminder sent to {review["teacher"]}.')
         return redirect('registrars:grade_class_detail', assignment_id=assignment.id, period_id=period.id)
@@ -1330,8 +591,8 @@ def grade_class_detail(request, assignment_id, period_id):
         'prev_label': P.short(review['previous_period']),
         'has_components': any(l['qa'] is not None for l in review['learners']),
         'can_remind': review['state'] in WAITING_ON_TEACHER and bool(assignment.teacher_id),
-        'reminder_text': _reminder_text(review, period),
-        'why_not': '' if review['can_validate'] else _why_not(review),
+        'reminder_text': gv.reminder_text(review, period),
+        'why_not': '' if review['can_validate'] else gv.why_not(review),
         'mixed_status': len(review['statuses']) > 1,
         'validate_days': validate_days, 'validate_overdue': validate_overdue,
     })
@@ -1351,28 +612,7 @@ def grade_updates(request):
     current_sy = _current_school_year(school)
     periods = list(Quarter.objects.filter(school_year=current_sy).order_by('quarter_number')) if current_sy else []
     current = P.current(periods)
-    reminders = []
-    if current and not current.is_grades_locked:
-        word = P.name(current)
-        rows = _grade_overview(school, current_sy, current, periods)
-        url = f"{reverse('registrars:grade_validation')}?period={current.id}"
-        submitted = [r for r in rows if r['state'] == 'submitted']
-        if submitted:
-            clean = sum(1 for r in submitted if r['clean'])
-            days, overdue = P.deadline_info(current, field='grade_validation_deadline')
-            detail = f'{clean} passed every check' + (f', {len(submitted) - clean} need a closer look' if clean < len(submitted) else '')
-            reminders.append({'icon': 'fi-rr-shield-check', 'url': f'{url}&show=submitted',
-                              'title': f'{len(submitted)} class{_plural(len(submitted))} ready to validate',
-                              'message': f'{detail}.{P.due_text(current, field="grade_validation_deadline")}',
-                              'urgent': overdue or (days is not None and days <= 3)})
-        waiting = [r for r in rows if r['state'] in WAITING_ON_TEACHER]
-        if waiting and P.deadline_info(current)[1]:
-            reminders.append({'icon': 'fi-rr-time-quarter-past', 'url': url,
-                              'title': f'{len(waiting)} class{_plural(len(waiting))} not submitted',
-                              'message': f'The {word} encoding deadline has passed. You can remind their teachers from Grade Validation.'})
-        if rows and all(r['state'] == 'validated' for r in rows):
-            reminders.append({'icon': 'fi-rr-lock', 'url': url, 'title': 'Every class is validated',
-                              'message': f'Lock {word} to make its grades final.'})
+    reminders = gv.bell_reminders(school, current_sy, current, periods)
     notes = []
     for n in Notification.objects.filter(recipient=request.user, is_dismissed=False).order_by('-created_at')[:8]:
         notes.append({'id': n.id, 'title': n.title, 'message': n.message, 'unread': not n.is_read,

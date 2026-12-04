@@ -8,7 +8,7 @@ Three kinds of file work:
 - The ARMS teacher template (.xlsx, downloadable on the page): First name, Last name, Email, Employee number,
   Position, Teaching area.
 - A CSV with the same columns (the earlier format; the old first_name, last_name, ... headers still work).
-Nothing is created here: the rows go to the review page first (registrars.views.teacher_import).
+Nothing is created here: the rows go to the review page first (registrars/views.py, teacher_import).
 """
 import csv
 import io

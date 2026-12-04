@@ -118,3 +118,30 @@ def enrollment_by_grade(school, sy):
     top = max((r['total'] for r in rows), default=0)
     return [{'name': r['section__grade_level__grade_name'], 'total': r['total'], 'male': r['male'], 'female': r['female'],
              'share': round(r['total'] * 100 / top) if top else 0} for r in rows]
+
+
+def numbers(school, current_sy):
+    """The school year's counts on the dashboard: learners, sections, teachers, subjects and classes, and what is
+    missing (sections without a teacher or learners, teachers without classes, first passwords not yet changed)."""
+    from academics.models import Section, Subject
+    from accounts.models import UserProfile
+    from enrollment.models import Enrollment
+    from scheduling.models import ClassAssignment
+
+    from . import ACTIVE_ENROLLMENT
+
+    sections = Section.objects.filter(school=school, school_year=current_sy, is_active=True) if current_sy else Section.objects.none()
+    active = Enrollment.objects.filter(school_year=current_sy, status__in=ACTIVE_ENROLLMENT, section__school=school) if current_sy else Enrollment.objects.none()
+    assigned = ClassAssignment.objects.filter(school_year=current_sy, section__school=school, is_active=True) if current_sy else ClassAssignment.objects.none()
+    teachers = UserProfile.objects.filter(role='teacher', school=school, is_active=True, user__is_active=True)
+    return {
+        'students': active.count(),
+        'sections': sections.count(),
+        'teachers': teachers.count(),
+        'subjects': Subject.objects.filter(school=school, is_active=True).count(),
+        'classes': assigned.count(),
+        'sections_without_teacher': sections.exclude(id__in=assigned.values('section_id')).count(),
+        'empty_sections': sections.exclude(id__in=active.values('section_id')).count(),
+        'teachers_without_classes': teachers.exclude(user_id__in=assigned.values('teacher_id')).count(),
+        'pending_password': teachers.filter(must_change_password=True).count(),
+    }

@@ -192,9 +192,9 @@ class Command(BaseCommand):
         self.add('registrar', 'teacher-import-preview', 'Import Teachers — review', c, '/registrars/teachers/import/',
                  'Ready rows and rows that will be skipped.', method='post', data={'csv_file': self.teacher_csv()})
 
-        from registrars.views import _grade_overview
-        overview = _grade_overview(school, sy, q2)
-        pick = lambda state: next((row['assignment'] for row in overview if row['state'] == state), None)
+        from registrars.services.grade_validation import overview
+        rows = overview(school, sy, q2, list(Quarter.objects.filter(school_year=sy).order_by('quarter_number')))
+        pick = lambda state: next((row['assignment'] for row in rows if row['state'] == state), None)
         self.add('registrar', 'grade-validation', 'Grade Validation — current quarter', c, f'/registrars/grades/?period={q2.id}',
                  'Every class state: validated, ready, incomplete, returned, not started.')
         self.add('registrar', 'grade-validation-locked', 'Grade Validation — locked quarter', c, f'/registrars/grades/?period={q1.id}',
