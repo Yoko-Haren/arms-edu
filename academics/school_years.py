@@ -81,10 +81,10 @@ def generate_periods(sy, period_type=None):
 
 
 def has_records(sy):
-    """Whether anything hangs on a school year (sections, enrollments, grades): such a year is never deleted."""
-    from enrollment.models import Enrollment
-    from grades.models import GradeComponent
+    """Whether anything hangs on a school year (sections, enrollments, grades): such a year is never deleted. Enrollments
+    and grades are reached through the relations that point at the year (Enrollment.school_year, GradeComponent.quarter),
+    so academics imports neither app."""
     from .models import Section
 
-    return (Section.objects.filter(school_year=sy).exists() or Enrollment.objects.filter(school_year=sy).exists()
-            or GradeComponent.objects.filter(quarter__school_year=sy).exists())
+    return (Section.objects.filter(school_year=sy).exists() or sy.enrollments.exists()
+            or sy.quarters.filter(grade_components__isnull=False).exists())
