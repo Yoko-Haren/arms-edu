@@ -1,0 +1,66 @@
+# Checks every push to main and every pull request: the layer rules, Django's checks, no missing migrations, and the
+# tests on a PostgreSQL of GitHub's own (never the Supabase database: core/testing.py refuses any database that is not
+# local). Nothing here deploys; Vercel builds the website on its own.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: arms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # GitHub's throwaway database for this run only; there is no .env here, so nothing points at Supabase
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/arms
+      PORO_AI_ENABLED: 'False'
+      PYTHONUNBUFFERED: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install the requirements
+        run: pip install -r requirements.txt
+
+      - name: Layer rules (no portal imports another portal, no layer imports one above it)
+        run: python scripts/check_layers.py
+
+      - name: Django system checks
+        run: python manage.py check
+
+      - name: No model change without its migration
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Tests
+        run: python manage.py test --noinput --verbosity 2
