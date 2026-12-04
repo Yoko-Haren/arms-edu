@@ -153,7 +153,7 @@ DepEd's Excel templates are filled by editing their cells in place (`core/xlsx_p
 
 - Python 3.12 and Django 6.0
 - PostgreSQL on [Supabase](https://supabase.com). SQLite is disabled on purpose.
-- XGBoost, scikit-learn, pandas and NumPy for the forecaster
+- XGBoost, scikit-learn and NumPy for the forecaster
 - openpyxl and xlrd for Excel files
 - Django templates with plain CSS and JavaScript; SVG and Chart.js charts
 - Optional: Ollama for Poro AI, and Redis for a shared cache across several servers
@@ -226,7 +226,6 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 | `DJANGO_SECRET_KEY` | A long random secret. Required. |
 | `DJANGO_DEBUG` | `True` only on a development machine. |
 | `DATABASE_URL` | The Supabase PostgreSQL connection URL. Required. |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | The Supabase project and its keys. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | The Google sign-in OAuth client. The redirect URI for local use is `http://127.0.0.1:8000/accounts/google/callback/`. |
 | `GOOGLE_BINDING_REQUIRED` | `False` lets users skip linking a Google account. |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | The mail account for verification codes, password-reset codes and sign-in details. For Gmail, use an App Password. |
@@ -242,7 +241,7 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 ## Deploying on Vercel
 
 - The build runs `collectstatic` and trains the forecaster (`vercel.json`), so every deployment carries a fresh model.
-- The whole app is one function with a 500 MB limit, mostly taken by NumPy, pandas, SciPy, scikit-learn and XGBoost. Vercel serves the collected static files from its CDN, so `vercel.json` leaves `static/`, `staticfiles/` and `design/` out of the function. Templates the code opens at run time live inside the apps (`documentation/sf_templates`, `grades/ecr_templates`).
+- The whole app is one function with a 500 MB limit, mostly taken by NumPy, SciPy, scikit-learn and XGBoost. Vercel serves the collected static files from its CDN, so `vercel.json` leaves `static/`, `staticfiles/` and `design/` out of the function. Templates the code opens at run time live inside the apps (`documentation/sf_templates`, `grades/ecr_templates`).
 - Set the variables above in the project's Environment Variables, with `DJANGO_DEBUG` off, and add the live address's callback to the Google OAuth client.
 
 ## Project layout

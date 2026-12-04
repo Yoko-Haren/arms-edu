@@ -157,12 +157,6 @@ if str(DATABASES['default'].get('PORT')) == '6543':
     DATABASES['default'].setdefault('OPTIONS', {})['prepare_threshold'] = None
     DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
 
-# Supabase credentials are intentionally environment-only. The anon key is
-# used for user-facing Auth requests; keep the service-role key server-only.
-SUPABASE_URL = os.environ.get('SUPABASE_URL', '')
-SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY', '')
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '')
-
 
 # =============================================================================
 # CACHING, SESSIONS AND SCALING OUT
