@@ -1,10 +1,10 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.contrib.auth.models import User, Group
+from django.contrib.auth.models import User
 from django.contrib import messages
-from django.db.models import Count, Q, Sum, Avg
-from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
+from django.db.models import Count, Q
+from django.core.paginator import Paginator
 from django.conf import settings
 from django.db import transaction
 from django.db.models import ProtectedError
@@ -12,12 +12,10 @@ from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
-import secrets
 
 # ===== USE THE REAL MODELS =====
-from academics.models import School, GradeLevel, SchoolYear, Quarter, GradingSchema
+from academics.models import School, GradeLevel, SchoolYear, Quarter
 from accounts.models import UserProfile
 from accounts.views import _get_dashboard_url
 from communication.models import ContactRequest

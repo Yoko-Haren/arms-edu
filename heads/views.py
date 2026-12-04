@@ -1,58 +1,20 @@
 # heads/views.py
-from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
 from django.contrib.auth.decorators import login_required
-from django.contrib import messages
-from django.contrib.auth.models import User
-from django.db.models import Count, Q, Avg, Sum, F, FloatField, Value
-from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from datetime import date, timedelta
 import json
-import csv
 
-from academics.models import SchoolYear, GradeLevel, Section, Quarter, Subject, GradingSchema, SectionQuarterlySummary, AISectionRecommendation, GradePrediction
-from accounts.models import UserProfile, SchoolForm
-from evaluation.models import TeacherEvaluation
-from documentation.models import FormSubmission, FormCompliance
-from communication.models import Announcement, Notification
-from transfers.models import Transfer
+from academics.models import AISectionRecommendation
+from communication.models import Notification
 from audit.models import ActivityLog
-from scheduling.models import ClassAssignment  # Add this import
-from django.db import models
-from academics.models import SubjectFamily  # Add this line
-import json as json_module
 
 
 
 # =============================================================================
 # NEW: AI ACADEMIC INTELLIGENCE SERVICES
 # =============================================================================
-
-def _time_ago(dt):
-    """Return a human-readable time difference."""
-    if not dt:
-        return 'Unknown'
-    now = timezone.now()
-    diff = now - dt
-    if diff.days > 365:
-        years = diff.days // 365
-        return f'{years} year{"s" if years > 1 else ""} ago'
-    elif diff.days > 30:
-        months = diff.days // 30
-        return f'{months} month{"s" if months > 1 else ""} ago'
-    elif diff.days > 0:
-        return f'{diff.days} day{"s" if diff.days > 1 else ""} ago'
-    elif diff.seconds > 3600:
-        hours = diff.seconds // 3600
-        return f'{hours} hour{"s" if hours > 1 else ""} ago'
-    elif diff.seconds > 60:
-        minutes = diff.seconds // 60
-        return f'{minutes} minute{"s" if minutes > 1 else ""} ago'
-    else:
-        return 'Just now'
-
 
 def _log(request, action_type, resource_type, resource_id, description):
     """Create an ActivityLog entry."""

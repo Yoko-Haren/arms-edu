@@ -64,14 +64,6 @@ def grade_word(period):
     return GRADE_WORDS.get(((period.quarter_label if period else '') or 'Q')[:1].upper(), 'quarterly')
 
 
-def long_name(period):
-    """'Second Quarter' (the e-class record says it this way in cell A7)."""
-    if not period:
-        return ''
-    w = PERIOD_WORDS.get((period.quarter_label or 'Q')[:1].upper(), PERIOD_WORDS['Q'])[0]
-    return f'{ORDINALS.get(period.quarter_number, period.quarter_number)} {w}'
-
-
 def short(period):
     """'Q2', 'T1', 'S2' as stored."""
     return period.quarter_label if period else ''

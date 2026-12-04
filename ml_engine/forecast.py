@@ -421,16 +421,6 @@ def _by_horizon(table, horizon):
     return table.get(str(h), table.get(h))
 
 
-def chance_below(predicted, horizon, meta=None):
-    """Chance (0 to 1) that the actual grade ends below 75, read from the model's errors on held-out periods."""
-    meta = meta or load()[1]
-    quantiles = _by_horizon(meta['residual_quantiles'], horizon) if meta else None
-    if not quantiles:
-        return None
-    gap = PASSING - predicted                             # below 75 when actual - predicted < gap
-    return sum(1 for r in quantiles if r < gap) / (len(quantiles) + 1)
-
-
 def interval(level, horizon, meta=None):
     """Half-width of the 90% likely range for an average at 'learner', 'class' or 'group' level."""
     meta = meta or load()[1]

@@ -83,11 +83,6 @@ def periods_of(sy):
     return list(Quarter.objects.filter(school_year=sy).order_by('quarter_number'))
 
 
-def jhs_areas(grade_number):
-    """The learning areas a grade's report card lists, by the names of DepEd's three-term forms."""
-    return tuple((key, 'GMRC / Values Education' if key == 'ESP' else label) for key, label in JHS_AREAS)
-
-
 def school_info(school, sy):
     """Header of every form: school, region, division, district, year, and who signs it."""
     from accounts.models import UserProfile
