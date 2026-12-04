@@ -1,14 +1,21 @@
 """Google Sign-In (accounts/services/google_oauth.py): the authorisation URL and the callback's checks, with Google's
-token endpoint mocked. No database and no network needed."""
+token endpoint mocked (no database and no network needed). One-time codes by email (accounts/services/email_codes.py),
+sent to Django's memory outbox."""
 import base64
 import json
 import time
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
-import requests
-from django.test import RequestFactory, SimpleTestCase, override_settings
+import re
 
+import requests
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+
+from accounts.models import EmailCode
+from accounts.services import email_codes
 from accounts.services import google_oauth as G
 
 CLIENT = 'arms-test.apps.googleusercontent.com'
@@ -133,3 +140,53 @@ class GoogleSignInTests(SimpleTestCase):
         session, _ = self.start()
         with google_answers(id_token='not-a-token'), self.assertRaisesMessage(G.GoogleError, 'unreadable'):
             G.complete(self.callback(session, state=session[G.SESSION_KEY]['state'], code='auth-code'))
+
+
+class EmailCodeTests(TestCase):
+    TO = 'learner.parent@example.test'
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user('code-test', email='code-test@example.test', first_name='Ana')
+
+    def emailed_code(self, index=-1):
+        return re.search(r'\b(\d{6})\b', mail.outbox[index].body).group(1)
+
+    def test_the_code_is_emailed_and_works_once(self):
+        email_codes.issue_code(self.user, 'password_reset', self.TO)
+        self.assertEqual(len(mail.outbox), 1)
+        sent = mail.outbox[0]
+        self.assertEqual((sent.to, sent.subject), ([self.TO], email_codes.SUBJECTS['password_reset']))
+        self.assertIn('Hi Ana,', sent.body)
+        code = self.emailed_code()
+        self.assertIn(code, sent.alternatives[0][0])                   # the HTML part shows the same code
+        self.assertNotIn(code, EmailCode.objects.get(user=self.user).code_hash)      # only its hash is kept
+        record = email_codes.verify_code(self.user, 'password_reset', code)
+        self.assertIsNotNone(record.used_at)
+        with self.assertRaises(email_codes.CodeError):
+            email_codes.verify_code(self.user, 'password_reset', code)
+
+    def test_a_wrong_code_counts_an_attempt(self):
+        email_codes.issue_code(self.user, 'change_email', self.TO)
+        wrong = f'{(int(self.emailed_code()) + 1) % 10 ** 6:06d}'
+        with self.assertRaisesMessage(email_codes.CodeError, 'That code is not correct.'):
+            email_codes.verify_code(self.user, 'change_email', wrong)
+        self.assertEqual(email_codes.latest_code(self.user, 'change_email').attempts, 1)
+        email_codes.verify_code(self.user, 'change_email', self.emailed_code())
+
+    def test_a_new_code_replaces_the_one_before(self):
+        email_codes.issue_code(self.user, 'bind_google', self.TO)
+        first = self.emailed_code()
+        email_codes.issue_code(self.user, 'bind_google', self.TO)
+        second = self.emailed_code()
+        if first != second:
+            with self.assertRaises(email_codes.CodeError):
+                email_codes.verify_code(self.user, 'bind_google', first)
+        email_codes.verify_code(self.user, 'bind_google', second)
+
+    def test_codes_are_limited_per_window(self):
+        for _ in range(email_codes.MAX_CODES_PER_WINDOW):
+            email_codes.issue_code(self.user, 'password_reset', self.TO)
+        with self.assertRaisesMessage(email_codes.CodeError, 'Too many codes were requested.'):
+            email_codes.issue_code(self.user, 'password_reset', self.TO)
+        self.assertEqual(len(mail.outbox), email_codes.MAX_CODES_PER_WINDOW)
