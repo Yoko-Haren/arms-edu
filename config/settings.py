@@ -158,6 +158,10 @@ if str(DATABASES['default'].get('PORT')) == '6543':
     DATABASES['default'].setdefault('OPTIONS', {})['prepare_threshold'] = None
     DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
 
+# `manage.py test` refuses a database that is not on this machine, so it never creates or drops a test database on
+# Supabase; GitHub Actions gives it a local PostgreSQL (core/testing.py).
+TEST_RUNNER = 'core.testing.LocalDatabaseRunner'
+
 
 # =============================================================================
 # CACHING, SESSIONS AND SCALING OUT
