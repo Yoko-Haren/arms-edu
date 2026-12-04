@@ -164,7 +164,7 @@ def analyse_upload(uploaded, assignment, period, school):
             raise ecr.EcrError(f'This is the three-term e-class record of DepEd Order No. 015, s. 2026, but SY '
                                f'{assignment.school_year.year_label} is graded by {P.word(assignment.section.school, [period]).lower()}. '
                                'Download the e-class record of this class from Class records.')
-        from grades.ecr_template import sshs_subject_type
+        from documentation.ecr_template import sshs_subject_type
         result = ecr.analyse(parsed, period.quarter_number, subject_names=[assignment.subject.subject_name, family],
                              senior_high=senior, roster=people, mapeh=is_mapeh(assignment) and not senior,
                              subject_type=sshs_subject_type(assignment.subject) if senior else None,

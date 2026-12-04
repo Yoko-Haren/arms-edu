@@ -322,7 +322,7 @@ def class_ecr(request, assignment_id):
     assignment = get_object_or_404(ClassAssignment.objects.select_related('section', 'section__grade_level', 'section__school', 'subject',
                                                                           'subject__subject_family', 'school_year'),
                                    id=assignment_id, teacher=request.user)
-    from grades import ecr_template
+    from documentation import ecr_template
     period = Quarter.objects.filter(id=request.GET.get('period'), school_year=assignment.school_year).first()
     try:
         content, filename = ecr_template.build(assignment, R.roster(assignment, include_inactive=False), request.user, period)

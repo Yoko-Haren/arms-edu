@@ -28,10 +28,12 @@ from openpyxl import load_workbook
 from core import periods as P
 from core import school_header, xlsx_patch
 from core.xlsx_patch import Formula
+from grades import ecr
 
-from . import ecr
+from . import sf9
 
-TEMPLATE_DIR = Path(__file__).resolve().parent / 'ecr_templates'
+# the templates stay in grades/ecr_templates, beside the reader (grades/ecr.py) that parses what teachers upload
+TEMPLATE_DIR = Path(__file__).resolve().parent.parent / 'grades' / 'ecr_templates'
 FILES = {'MATH': 'MATH.xlsx', 'SCIENCE': 'SCIENCE.xlsx', 'ENGLISH': 'ENGLISH.xlsx', 'FILIPINO': 'FILIPINO.xlsx',
          'AP': 'AP.xlsx', 'ESP': 'ESP.xlsx', 'TLE': 'TLE.xlsx'}
 TERM_FILES = {'MATH': 'TERM_CORE.xlsx', 'SCIENCE': 'TERM_CORE.xlsx', 'ENGLISH': 'TERM_CORE.xlsx', 'FILIPINO': 'TERM_CORE.xlsx',
@@ -149,7 +151,6 @@ EARLY_SHEETS = (('READING', 'TERM {n} READING & LITERACY'), ('LANGUAGE', 'TERM {
 def _build_early(assignment, number):
     """Kindergarten's and Grade 1's record in a three-term year: DepEd's own workbook for that grade (documentation/sf9),
     with the class filled in. DepEd's Grades 2-10 three-term records do not cover them."""
-    from documentation import sf9
     section, sy = assignment.section, assignment.school_year
     sheet = 'INPUT DATA'
     if section.grade_level.grade_number == 1:

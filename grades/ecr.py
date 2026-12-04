@@ -656,7 +656,7 @@ def analyse(parsed, period_number, *, subject_names, senior_high, roster, mapeh=
 
     checks = [('info', _other_table_note(policy, own, period_word or 'quarterly'))] if foreign else []
     sshs = parsed.get('kind') == 'SSHS'
-    # the SSHS record of a term year calls its third component the term assessment (grades/ecr_template._sshs_terms)
+    # the SSHS record of a term year calls its third component the term assessment (documentation/ecr_template._sshs_terms)
     qa_name = 'term assessment' if period_word == 'term' else 'quarterly assessment'
     area = None if senior_high or sshs else learning_area(*subject_names)
     for s in sheets:
