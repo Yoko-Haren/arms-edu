@@ -22,7 +22,7 @@ from django.test import Client
 from django.utils import timezone
 
 from academics.models import Quarter, School, SchoolYear, Section, Subject, SubjectFamily
-from accounts.management.commands.seed_demo import DOMAIN, SCHOOL_ID
+from demo.management.commands.seed_demo import DOMAIN, SCHOOL_ID
 from accounts.models import EmailCode, UserProfile
 from enrollment.models import Enrollment
 from scheduling.models import ClassAssignment

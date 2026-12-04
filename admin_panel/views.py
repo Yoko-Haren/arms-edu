@@ -17,7 +17,9 @@ from urllib.parse import urlencode
 # ===== USE THE REAL MODELS =====
 from academics.models import School, GradeLevel, SchoolYear, Quarter
 from accounts.models import UserProfile
-from accounts.views import _get_dashboard_url
+from accounts.roles import dashboard_url
+from accounts.services.email_codes import mask_email
+from accounts.services.setup_links import SETUP_DAYS, setup_link
 from communication.models import ContactRequest
 from enrollment.models import Enrollment
 
@@ -105,7 +107,7 @@ def admin_login(request):
             return redirect('admin_panel:dashboard')
         messages.error(request, 'That page is only for ARMS administrators.')
         profile = getattr(request.user, 'profile', None)
-        return redirect(_get_dashboard_url(profile.role if profile else ''))
+        return redirect(dashboard_url(profile.role if profile else ''))
     target = reverse('signin')
     if request.GET.get('next'):
         target += '?' + urlencode({'next': request.GET['next']})
@@ -936,9 +938,6 @@ def request_send_accounts(request, request_id):
     and the person who wrote gets a note that the school is ready, with no link and the addresses masked. Nobody's
     password travels by email, and a request written under a false name cannot redirect an account to its writer.
     The chosen accounts' current passwords stop working; nothing changes when the email cannot be sent."""
-    from accounts.services.email_codes import mask_email
-    from accounts.views_account import SETUP_DAYS, setup_link
-
     contact = get_object_or_404(ContactRequest, pk=request_id)
     back = request.POST.get('next', '')
     if not back.startswith('/admin-panel/requests/'):

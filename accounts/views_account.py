@@ -14,17 +14,18 @@ from django.core.validators import validate_email
 from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.utils.encoding import force_bytes, force_str
-from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
 from django.views.decorators.http import require_http_methods
 
 from core.net import client_ip
 
 from .models import LoginAttempt, UserProfile
+from .roles import dashboard_url
 from .services import google_oauth
 from .services.sessions import end_other_sessions, remember_session
 from .services.email_codes import CodeError, issue_code, latest_code, mask_email, verify_code
-from .views import _get_dashboard_url
+from .services.setup_links import SETUP_DAYS
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ def google_callback(request):
     if request.user.is_authenticated:
         if owner and owner.user_id == request.user.id:
             messages.info(request, f'{identity["email"]} is already linked to your account.')
-            return redirect(_get_dashboard_url(request.user.profile.role))
+            return redirect(dashboard_url(request.user.profile.role))
         if owner:
             messages.error(request, f'{identity["email"]} is already linked to another ARMS account.')
             return redirect('google_bind')
@@ -99,7 +100,7 @@ def google_callback(request):
             messages.error(request, 'Your account has been deactivated. Contact your administrator.')
             return redirect('signin')
         _finish_login(request, owner.user)
-        return redirect(_get_dashboard_url(owner.role))
+        return redirect(dashboard_url(owner.role))
 
     # Not linked yet: an account registered under this exact Google address may link itself,
     # after confirming the code sent to that address.
@@ -169,7 +170,7 @@ def google_verify(request):
                     return redirect('signin')
                 _finish_login(request, user)
             messages.success(request, f'Google account {profile.google_email} linked. Next time, just choose "Sign in with Google".')
-            return redirect(_get_dashboard_url(profile.role))
+            return redirect(dashboard_url(profile.role))
         except CodeError as exc:
             error = str(exc)
 
@@ -191,11 +192,11 @@ def google_bind(request):
     """Shown until a signed-in user has linked a Google account."""
     profile = request.user.profile
     if not settings.GOOGLE_SIGNIN_ENABLED or (profile.google_sub and not request.GET.get('change')):
-        return redirect(_get_dashboard_url(profile.role))
+        return redirect(dashboard_url(profile.role))
     return render(request, 'accounts/google_bind.html', {
         'changing': bool(profile.google_sub),
         'required': settings.GOOGLE_BINDING_REQUIRED and not profile.google_sub,
-        'dashboard_url': _get_dashboard_url(profile.role),
+        'dashboard_url': dashboard_url(profile.role),
     })
 
 
@@ -319,15 +320,6 @@ def password_reset_new(request):
 # =============================================================================================
 
 SETUP_KEY = 'account_setup'        # the checked link, kept in the session so the token leaves the address bar
-SETUP_DAYS = max(1, settings.PASSWORD_RESET_TIMEOUT // 86400)
-
-
-def setup_link(request, user):
-    """The absolute one-time link that lets `user` choose their first password. It is Django's password-reset token:
-    it stops working once a password is saved (or the account signs in) and after PASSWORD_RESET_TIMEOUT."""
-    from django.urls import reverse
-    uid = urlsafe_base64_encode(force_bytes(user.pk))
-    return request.build_absolute_uri(reverse('account_setup', args=[uid, default_token_generator.make_token(user)]))
 
 
 def _setup_user(uidb64):
@@ -476,5 +468,5 @@ def account_settings(request):
         'errors': errors,
         'pending_email': pending_email,
         'google_enabled': settings.GOOGLE_SIGNIN_ENABLED,
-        'dashboard_url': _get_dashboard_url(profile.role),
+        'dashboard_url': dashboard_url(profile.role),
     })

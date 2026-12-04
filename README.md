@@ -249,8 +249,9 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 | Path | What it holds |
 |---|---|
 | `config/` | Settings and the main URLs |
-| `accounts/` | Sign-in, Google sign-in, password reset, account settings, the `seed_demo` command |
-| `heads/` | The School Head portal: dashboard, its decisions (`insights.py`) and Poro AI (`poro.py`), forecast charts (`forecasts.py`), Honors Outlook, School Performance, School Year, User Management |
+| `accounts/` | Sign-in, Google sign-in, password reset, account settings, where each role lands (`roles.py`), teacher accounts (`teacher_accounts.py`) |
+| `analytics/` | How the grades are read, shared by the portals: the decisions (`insights.py`), Poro AI (`poro.py`), forecast charts (`forecasts.py`), the learner tables and records (`learners.py`, `remedial.py`) |
+| `heads/` | The School Head portal: dashboard, Honors Outlook, School Performance, School Year, User Management |
 | `registrars/` | The Registrar portal: enrollment, learners, sections, teachers (`teacher_import.py`), grade validation, School Forms |
 | `teachers/` | The Teacher portal: class records, e-class record uploads, My Advisory, School Forms |
 | `assessments/` | Online quizzes |
@@ -259,6 +260,7 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 | `ml_engine/` | The grade forecaster, the `train_ml_models` command, retraining (`training.py`), and Poro's Modelfile with the `setup_poro` command |
 | `communication/` | Notifications and contact requests |
 | `audit/` | Activity logs and anomaly detection (`python manage.py detect_anomalies`) |
+| `demo/` | The demo schools (`seed_demo`, `seed_demo_sections`) and `export_screens` for design work |
 | `core/` | Shared helpers: the DepEd grading rules each school follows (`grading_policy.py`), page caching, Excel template patching, the school form header |
 | `templates/`, `static/` | Pages, styles, scripts, the ARMS logo, Poro, the upload guide pictures and DepEd form templates for download |
 

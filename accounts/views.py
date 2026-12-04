@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods
 from core.net import client_ip
 
 from .models import UserProfile, LoginAttempt
+from .roles import dashboard_url
 from .services.sessions import end_other_sessions, remember_session
 
 
@@ -56,17 +57,6 @@ def _sign_in_blocked(username, ip):
     return None
 
 
-def _get_dashboard_url(role):
-    """Return the dashboard URL for a given role."""
-    redirects = {
-        'teacher': '/teachers/',
-        'registrar': '/registrars/',
-        'schoolhead': '/heads/ai-dashboard/',
-        'admin': '/admin-panel/',
-    }
-    return redirects.get(role, '/')
-
-
 def _safe_next(request):
     """The page a signed-out visitor was trying to open (?next=...), if it is a page on this site."""
     target = (request.POST.get('next') or request.GET.get('next') or '').strip()
@@ -94,7 +84,7 @@ def signin(request):
             role = request.user.profile.role
         except UserProfile.DoesNotExist:
             role = 'teacher'
-        return redirect(_safe_next(request) or _get_dashboard_url(role))
+        return redirect(_safe_next(request) or dashboard_url(role))
 
     error_message = None
 
@@ -161,7 +151,7 @@ def signin(request):
             end_other_sessions(user, request.session.session_key)  # single session per user
 
             # ── 8. Back to the page they asked for, or their dashboard (role from the database) ──
-            return redirect(_safe_next(request) or _get_dashboard_url(actual_role))
+            return redirect(_safe_next(request) or dashboard_url(actual_role))
 
         else:
             # ── 9. Failed login — log it ──
@@ -206,7 +196,7 @@ def password_change_required(request):
         return redirect('signin')
     profile = request.user.profile
     if not profile.must_change_password:
-        return redirect(_get_dashboard_url(profile.role))
+        return redirect(dashboard_url(profile.role))
 
     errors = []
     if request.method == 'POST':
@@ -228,6 +218,6 @@ def password_change_required(request):
             profile.save(update_fields=['must_change_password', 'updated_at'])
             update_session_auth_hash(request, request.user)  # stay signed in
             messages.success(request, 'Your password has been updated.')
-            return redirect(_get_dashboard_url(profile.role))
+            return redirect(dashboard_url(profile.role))
 
     return render(request, 'accounts/password_change_required.html', {'errors': errors})

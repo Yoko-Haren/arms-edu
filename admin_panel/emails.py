@@ -2,7 +2,7 @@
 
 They are sent from the ARMS mailbox (settings.DEFAULT_FROM_EMAIL, the Gmail account in EMAIL_HOST_USER) with replies
 going to settings.ARMS_CONTACT_EMAIL. No email carries a password. Each account holder gets a one-time setup link at
-the account's own address, to choose a password themselves (accounts.views_account.setup_link). The person who wrote
+the account's own address, to choose a password themselves (accounts/services/setup_links.setup_link). The person who wrote
 the request, whose address nobody has verified, gets only a note that the school is ready, with the account addresses
 masked. So a request written under a false name never reaches a School Head's or a registrar's account.
 """

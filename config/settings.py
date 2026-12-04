@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     'transfers',
     'ml_engine',
     'assessments',
+    'demo',              # demo data and design tools (manage.py seed_demo ...), no models
 ]
 
 MIDDLEWARE = [
