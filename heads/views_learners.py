@@ -45,10 +45,10 @@ def _rows(school, params):
     if cached is not None:
         return cached, s
     out = []
-    if s['ids'] and (s['period'] or s['all_periods']):
-        base = GradeComponent.objects.filter(HAS_GRADE, subject_id__in=s['ids'], enrollment__school_year=s['sy'],
+    if s.ids and (s.period or s.all_periods):
+        base = GradeComponent.objects.filter(HAS_GRADE, subject_id__in=s.ids, enrollment__school_year=s.sy,
                                              enrollment__status__in=ACTIVE, enrollment__section__school=school)
-        base = base.filter(quarter__in=s['span']) if s['all_periods'] else base.filter(quarter=s['period'])
+        base = base.filter(quarter__in=s.span) if s.all_periods else base.filter(quarter=s.period)
         per = defaultdict(lambda: defaultdict(list))        # enrollment -> subject -> [(grade, ww, pt, qa)] (all periods: several)
         for e, subject, g, ww, pt, qa in base.values_list('enrollment_id', 'subject_id', GRADE, 'written_work_percent',
                                                           'performance_task_percent', 'quarterly_assessment_percent'):
@@ -114,7 +114,7 @@ def learner_list(request):
         'sections': [{'id': sid, 'name': name} for _, name, sid in sections],
         'levels': [{'key': lv['key'], 'name': lv['name'], 'count': counts[lv['key']]} for lv in policy.levels()],
         'components': [{'key': k, 'abbr': a, 'name': n} for k, n, a in policy.components()],
-        'scope': s['scope_name'], 'period': s['shown_period'],
+        'scope': s.scope_name, 'period': s.shown_period,
     })
     response['Cache-Control'] = 'no-store'
     return response
@@ -124,9 +124,9 @@ def _learner(request, school):
     """(selection, the view it shows, the enrollment) for a learner of the school in the dashboard's selection, or None."""
     s = _selection(request.GET, school)
     enrollment = Enrollment.objects.select_related('student', 'section', 'section__grade_level').filter(
-        id=request.resolver_match.kwargs['enrollment_id'], school_year=s['sy'], section__school=school).first() if s['sy'] else None
-    period = s['period'] or s['ref_period']
-    shown = P.View('all', s['periods'], span=s['span']) if s['all_periods'] else (P.View('period', s['periods'], period) if period else None)
+        id=request.resolver_match.kwargs['enrollment_id'], school_year=s.sy, section__school=school).first() if s.sy else None
+    period = s.period or s.ref_period
+    shown = P.View('all', s.periods, span=s.span) if s.all_periods else (P.View('period', s.periods, period) if period else None)
     if enrollment is None or shown is None:
         return None
     return s, shown, enrollment
@@ -143,7 +143,7 @@ def learner_record(request, enrollment_id):
     if found is None:
         return JsonResponse({'error': 'Not a learner of this school year'}, status=404)
     s, shown, enrollment = found
-    data = learners.record(enrollment, s['sy'], s['periods'], shown, section_assignments(enrollment.section, s['sy']), reader='head')
+    data = learners.record(enrollment, s.sy, s.periods, shown, section_assignments(enrollment.section, s.sy), reader='head')
     data['poll'] = reverse('heads-poro', args=[data['token']]) if data['token'] else ''
     data['print'] = reverse('heads-learner-print', args=[enrollment.id]) + '?' + request.GET.urlencode()
     response = JsonResponse(data)
@@ -162,8 +162,8 @@ def learner_print(request, enrollment_id):
     if found is None:
         return redirect('heads-ai-dashboard')
     s, shown, enrollment = found
-    data = learners.record(enrollment, s['sy'], s['periods'], shown, section_assignments(enrollment.section, s['sy']),
+    data = learners.record(enrollment, s.sy, s.periods, shown, section_assignments(enrollment.section, s.sy),
                            reader='head', register=False)
     learners.with_written(data, poro.written(data['token']))
-    return print_page(request, school=school, sy=s['sy'], shown=shown, records=[data], scope_name=data['section'], one=True,
+    return print_page(request, school=school, sy=s.sy, shown=shown, records=[data], scope_name=data['section'], one=True,
                       by_role='School Head')

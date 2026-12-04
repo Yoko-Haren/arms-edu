@@ -1,6 +1,7 @@
 """School Head: Academic Dashboard, Poro AI's recommendations, report download and live updates."""
 import hashlib
 from collections import defaultdict
+from dataclasses import dataclass
 from statistics import fmean as mean          # fast float mean: these are averages of thousands of grades
 
 from django.contrib import messages
@@ -118,6 +119,41 @@ def _ladder(items):
     return ladder
 
 
+@dataclass(frozen=True)
+class Selection:
+    """What the Academic Dashboard is showing: the school year and period (or all periods so far), the discipline or
+    subject and the grade levels. Made by _selection from the page's filters; read by the dashboard and its learner
+    table (heads/views_learners.py)."""
+    # the school year and the grading period
+    school_years: list                # every school year of the school, the latest first
+    sy: SchoolYear | None             # the school year shown
+    periods: list                     # its grading periods, in order
+    all_periods: bool                 # "All periods": a learner's grade in a subject is the mean of its periods so far
+    period: Quarter | None            # the period shown (None for all periods)
+    ref_period: Quarter | None        # the period the forecast and the decisions look ahead from
+    span: list                        # all periods: the periods so far (empty otherwise)
+    prev_period: Quarter | None       # the period before the one shown, for the change since then
+    quarter_value: str                # the Period picker's value: 'all', a period label or ''
+    shown_period: str                 # the period (or the span of periods) as the page names it
+    # what the grades are about
+    grade_levels: list                # the school's grade levels, in order
+    families: list                    # its active disciplines (subject families)
+    subjects: list                    # its active subjects, by grade level
+    subject_by_id: dict
+    mode: str                         # 'family' (a discipline over grade levels) or 'subject' (one subject)
+    grade_set: list | None            # the grade levels chosen, None for every level
+    grade_key: str                    # the grade level picker's value
+    grade_label: str
+    family: SubjectFamily | None      # the discipline shown (family mode, not all of them)
+    subject: Subject | None           # the subject shown (subject mode)
+    all_families: bool                # family mode over every discipline
+    scope: list                       # the subjects whose grades the page reads
+    scope_name: str
+    scope_detail: str
+    ids: list                         # the ids of those subjects
+    query: dict                       # the school year and period, for links that keep them
+
+
 def _selection(params, school):
     """What the dashboard is showing: the school year and period (or all periods so far), the discipline or
     subject and the grade levels. Shared by the dashboard and its learner table (heads/views_learners.py)."""
@@ -164,23 +200,26 @@ def _selection(params, school):
         scope_detail = subject.grade_level.grade_name if subject and subject.grade_level_id else ''
     ids = [s.id for s in scope]
     query = {'school_year': sy.id if sy else '', 'quarter': quarter_value}
-    return {'school_years': school_years, 'sy': sy, 'periods': periods, 'wanted': wanted, 'latest': latest, 'all_periods': all_periods, 'period': period, 'ref_period': ref_period, 'span': span, 'earlier': earlier, 'prev_period': prev_period, 'quarter_value': quarter_value, 'shown_period': shown_period, 'grade_levels': grade_levels, 'families': families, 'subjects': subjects, 'subject_by_id': subject_by_id, 'mode': mode, 'grade_set': grade_set, 'grade_key': grade_key, 'grade_label': grade_label, 'family': family, 'subject': subject, 'all_families': all_families, 'scope': scope, 'scope_name': scope_name, 'scope_detail': scope_detail, 'ids': ids, 'query': query}
+    return Selection(school_years=school_years, sy=sy, periods=periods, all_periods=all_periods, period=period,
+                     ref_period=ref_period, span=span, prev_period=prev_period, quarter_value=quarter_value,
+                     shown_period=shown_period, grade_levels=grade_levels, families=families, subjects=subjects,
+                     subject_by_id=subject_by_id, mode=mode, grade_set=grade_set, grade_key=grade_key,
+                     grade_label=grade_label, family=family, subject=subject, all_families=all_families, scope=scope,
+                     scope_name=scope_name, scope_detail=scope_detail, ids=ids, query=query)
 
 
 def _dashboard_data(params, school):
-    s = _selection(params, school)
-    (school_years, sy, periods, wanted, latest, all_periods, period, ref_period, span, earlier, prev_period, quarter_value, shown_period, grade_levels, families, subjects, subject_by_id, mode, grade_set, grade_key, grade_label, family, subject, all_families, scope, scope_name, scope_detail, ids, query) = (
-        s['school_years'], s['sy'], s['periods'], s['wanted'], s['latest'], s['all_periods'], s['period'], s['ref_period'], s['span'], s['earlier'], s['prev_period'], s['quarter_value'], s['shown_period'], s['grade_levels'], s['families'], s['subjects'], s['subject_by_id'], s['mode'], s['grade_set'], s['grade_key'], s['grade_label'], s['family'], s['subject'], s['all_families'], s['scope'], s['scope_name'], s['scope_detail'], s['ids'], s['query'])
+    sel = _selection(params, school)
 
-    base = GradeComponent.objects.filter(HAS_GRADE, subject_id__in=ids, enrollment__school_year=sy, enrollment__status__in=ACTIVE,
+    base = GradeComponent.objects.filter(HAS_GRADE, subject_id__in=sel.ids, enrollment__school_year=sel.sy, enrollment__status__in=ACTIVE,
                                          enrollment__section__school=school)
     fields = ('enrollment_id', 'enrollment__student_id', 'enrollment__section_id', 'enrollment__section__section_name',
               'enrollment__section__grade_level__grade_name', 'subject_id')
     rows = []
-    if ids and (period or all_periods):
-        found = list((base.filter(quarter__in=span) if all_periods else base.filter(quarter=period)).values(
+    if sel.ids and (sel.period or sel.all_periods):
+        found = list((base.filter(quarter__in=sel.span) if sel.all_periods else base.filter(quarter=sel.period)).values(
             *fields, grade=GRADE, ww=F('written_work_percent'), pt=F('performance_task_percent'), qa=F('quarterly_assessment_percent')))
-        if all_periods:
+        if sel.all_periods:
             merged = {}
             for r in found:
                 m = merged.setdefault((r['enrollment_id'], r['subject_id']), dict(r, grades=[], parts={'ww': [], 'pt': [], 'qa': []}))
@@ -192,24 +231,24 @@ def _dashboard_data(params, school):
                     for m in merged.values()]
         else:
             rows = found
-    prev_avg = base.filter(quarter=prev_period).aggregate(avg=Avg(GRADE))['avg'] if ids and prev_period else None
+    prev_avg = base.filter(quarter=sel.prev_period).aggregate(avg=Avg(GRADE))['avg'] if sel.ids and sel.prev_period else None
 
     # where each item stands (the status card's levels) and what to decide for it: disciplines, subjects or sections
-    if all_families:
-        item_word, family_of, names = 'discipline', {s.id: s.subject_family_id for s in scope}, {f.id: f.family_name for f in families}
+    if sel.all_families:
+        item_word, family_of, names = 'discipline', {s.id: s.subject_family_id for s in sel.scope}, {f.id: f.family_name for f in sel.families}
         key_of, name_of = (lambda r: family_of.get(r['subject_id'])), (lambda k: names.get(k, 'Other subjects'))
-        link = lambda k: '?' + urlencode({'view_mode': 'family', 'subject_family': k, 'grade_level': grade_key, **query}) if k else ''
-    elif mode == 'family' and len({r['subject_id'] for r in rows}) > 1:
+        link = lambda k: '?' + urlencode({'view_mode': 'family', 'subject_family': k, 'grade_level': sel.grade_key, **sel.query}) if k else ''
+    elif sel.mode == 'family' and len({r['subject_id'] for r in rows}) > 1:
         item_word = 'subject'
-        key_of, name_of = (lambda r: r['subject_id']), (lambda k: subject_by_id[k].subject_name)
-        link = lambda k: '?' + urlencode({'view_mode': 'subject', 'subject': k, **query})
+        key_of, name_of = (lambda r: r['subject_id']), (lambda k: sel.subject_by_id[k].subject_name)
+        link = lambda k: '?' + urlencode({'view_mode': 'subject', 'subject': k, **sel.query})
     else:
         item_word = 'section'
-        names = {r['enrollment__section_id']: (f'{r["enrollment__section__grade_level__grade_name"] or ""} ' if mode == 'family' else '')
+        names = {r['enrollment__section_id']: (f'{r["enrollment__section__grade_level__grade_name"] or ""} ' if sel.mode == 'family' else '')
                  + r['enrollment__section__section_name'] for r in rows}
-        here = {'view_mode': 'subject', 'subject': subject.id} if mode == 'subject' and subject else             {'view_mode': 'family', 'subject_family': family.id if family else 'all', 'grade_level': grade_key}
+        here = {'view_mode': 'subject', 'subject': sel.subject.id} if sel.mode == 'subject' and sel.subject else             {'view_mode': 'family', 'subject_family': sel.family.id if sel.family else 'all', 'grade_level': sel.grade_key}
         key_of, name_of = (lambda r: r['enrollment__section_id']), names.get
-        link = lambda k: '?' + urlencode({**here, **query, 'learners_section': k}) + '#headLearners'      # its learners, in the table
+        link = lambda k: '?' + urlencode({**here, **sel.query, 'learners_section': k}) + '#headLearners'      # its learners, in the table
     groups, whole = defaultdict(lambda: {'grades': [], 'ww': [], 'pt': [], 'qa': []}), {'grades': [], 'ww': [], 'pt': [], 'qa': []}
     for r in rows:
         for g in (groups[key_of(r)], whole):
@@ -229,8 +268,8 @@ def _dashboard_data(params, school):
 
     # one discipline: its average and performance level in each grade level, the table above the forecast
     grade_table = []
-    if mode == 'family' and not all_families and rows:
-        order = {g.grade_name: g.sort_order for g in grade_levels}
+    if sel.mode == 'family' and not sel.all_families and rows:
+        order = {g.grade_name: g.sort_order for g in sel.grade_levels}
         by_grade = defaultdict(list)
         for r in rows:
             by_grade[r['enrollment__section__grade_level__grade_name'] or 'Other'].append(float(r['grade']))
@@ -257,14 +296,14 @@ def _dashboard_data(params, school):
     # that has items on it, the lowest first, looking ahead to the next grading period
     decisions, main = [], None
     if items:
-        after = next((q for q in periods if ref_period and q.quarter_number == ref_period.quarter_number + 1), None)
+        after = next((q for q in sel.periods if sel.ref_period and q.quarter_number == sel.ref_period.quarter_number + 1), None)
         decisions = insights.school_decisions(
             items, next_period_name=period_name(after), item_word=item_word,
-            topic=subject_by_id[rows[0]['subject_id']].subject_name if item_word == 'section' else '')
-        if all_families:
-            scope_words = 'The school' if not grade_set else grade_label.replace('All ', '', 1)
+            topic=sel.subject_by_id[rows[0]['subject_id']].subject_name if item_word == 'section' else '')
+        if sel.all_families:
+            scope_words = 'The school' if not sel.grade_set else sel.grade_label.replace('All ', '', 1)
         else:
-            scope_words = scope_name + (f' in {grade_label}' if mode == 'family' and grade_set else '')
+            scope_words = sel.scope_name + (f' in {sel.grade_label}' if sel.mode == 'family' and sel.grade_set else '')
         main, decisions = insights.main_decision(decisions, scope=scope_words, average=status['average'] if status else None,
                                                  overall=overall, next_period_name=period_name(after))
         if main and main['focus_key']:
@@ -274,21 +313,21 @@ def _dashboard_data(params, school):
 
     # the forecast chart: disciplines, grade levels or sections over the school year, with what comes next
     forecast_spec = None
-    table_, meta = forecasts.year_table(school, sy) if ids else ({}, None)
-    if ids and periods and table_:
-        wanted = set(ids)
+    table_, meta = forecasts.year_table(school, sel.sy) if sel.ids else ({}, None)
+    if sel.ids and sel.periods and table_:
+        wanted = set(sel.ids)
         in_scope = {k for k, v in table_.items() if v["subject"] in wanted}
-        if all_families:
-            fam = {s.id: s.subject_family_id for s in scope}
+        if sel.all_families:
+            fam = {s.id: s.subject_family_id for s in sel.scope}
             items_fc = [{'key': f'family-{f.id}', 'name': f.family_name, 'keys': [k for k in in_scope if fam.get(table_[k]['subject']) == f.id],
-                         'url': '?' + urlencode({'view_mode': 'family', 'subject_family': f.id, 'grade_level': grade_key, **query})}
-                        for f in families]
+                         'url': '?' + urlencode({'view_mode': 'family', 'subject_family': f.id, 'grade_level': sel.grade_key, **sel.query})}
+                        for f in sel.families]
             level, fc_word = 'group', 'discipline'
-        elif mode == 'family':
-            levels_in = grade_set or grade_levels
+        elif sel.mode == 'family':
+            levels_in = sel.grade_set or sel.grade_levels
             items_fc = [{'key': f'grade-{g.id}', 'name': g.grade_name,
-                         'keys': [k for k in in_scope if subject_by_id.get(table_[k]['subject']) and subject_by_id[table_[k]['subject']].grade_level_id == g.id],
-                         'url': '?' + urlencode({'view_mode': 'family', 'subject_family': family.id if family else 'all', 'grade_level': g.id, **query})}
+                         'keys': [k for k in in_scope if sel.subject_by_id.get(table_[k]['subject']) and sel.subject_by_id[table_[k]['subject']].grade_level_id == g.id],
+                         'url': '?' + urlencode({'view_mode': 'family', 'subject_family': sel.family.id if sel.family else 'all', 'grade_level': g.id, **sel.query})}
                         for g in levels_in]
             level, fc_word = 'group', 'grade level'
         else:
@@ -297,29 +336,29 @@ def _dashboard_data(params, school):
                          'keys': [k for k in in_scope if table_[k]['section'] == sid]} for sid in sorted(section_names, key=lambda i: section_names[i])]
             level, fc_word = 'class', 'section'
         forecast_spec = forecasts.chart(
-            table=table_, meta=meta, periods=periods, items=items_fc, level=level, step_sd=insights.typical_step_sd(school.id),
-            reference={'key': 'all', 'name': scope_name if mode == 'subject' or all_families or not grade_set else f'{scope_name}, {grade_label}',
+            table=table_, meta=meta, periods=sel.periods, items=items_fc, level=level, step_sd=insights.typical_step_sd(school.id),
+            reference={'key': 'all', 'name': sel.scope_name if sel.mode == 'subject' or sel.all_families or not sel.grade_set else f'{sel.scope_name}, {sel.grade_label}',
                        'keys': list(in_scope)},
-            selected=None if all_periods else (period.quarter_number if period else None), period_name=period_name)
+            selected=None if sel.all_periods else (sel.period.quarter_number if sel.period else None), period_name=period_name)
         forecast_spec['word'] = fc_word
 
     subject_groups = []
-    for s in subjects:
+    for s in sel.subjects:
         label = s.grade_level.grade_name if s.grade_level_id else 'Other'
         if not subject_groups or subject_groups[-1][0] != label:
             subject_groups.append((label, []))
         subject_groups[-1][1].append(s)
 
     return {
-        'school_years': school_years, 'sy': sy, 'periods': periods, 'period': period, 'prev_period': prev_period,
-        'all_periods': all_periods, 'ref_period': ref_period, 'quarter_value': quarter_value,
-        'period_name': shown_period, 'prev_period_name': period_name(prev_period),
-        'period_options': [{'value': q.quarter_label, 'name': period_name(q), 'current': q == P.current(periods), 'locked': q.is_grades_locked} for q in periods],
-        'view_mode': mode, 'families': families, 'family': family, 'all_families': all_families, 'subject': subject,
-        'subject_groups': subject_groups, 'grade_levels': grade_levels, 'grade_id': grade_key, 'grade_label': grade_label,
-        'grade_scopes': [{'value': k, 'name': _grade_scope(k, grade_levels)[2]} for k in GRADE_SCOPES
-                         if any(in_grade_scope(g, k) for g in grade_levels)],
-        'scope_name': scope_name, 'scope_detail': scope_detail,
+        'school_years': sel.school_years, 'sy': sel.sy, 'periods': sel.periods, 'period': sel.period, 'prev_period': sel.prev_period,
+        'all_periods': sel.all_periods, 'ref_period': sel.ref_period, 'quarter_value': sel.quarter_value,
+        'period_name': sel.shown_period, 'prev_period_name': period_name(sel.prev_period),
+        'period_options': [{'value': q.quarter_label, 'name': period_name(q), 'current': q == P.current(sel.periods), 'locked': q.is_grades_locked} for q in sel.periods],
+        'view_mode': sel.mode, 'families': sel.families, 'family': sel.family, 'all_families': sel.all_families, 'subject': sel.subject,
+        'subject_groups': subject_groups, 'grade_levels': sel.grade_levels, 'grade_id': sel.grade_key, 'grade_label': sel.grade_label,
+        'grade_scopes': [{'value': k, 'name': _grade_scope(k, sel.grade_levels)[2]} for k in GRADE_SCOPES
+                         if any(in_grade_scope(g, k) for g in sel.grade_levels)],
+        'scope_name': sel.scope_name, 'scope_detail': sel.scope_detail,
         'status': status, 'levels': policy.levels(), 'items': items, 'main': main, 'decisions': decisions,
         'ladder': ladder, 'ladder_word': item_word if items else '', 'ladder_rows': LADDER_ROWS, 'forecast': forecast_spec,
         'grade_table': grade_table,
