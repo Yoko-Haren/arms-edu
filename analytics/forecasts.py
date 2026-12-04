@@ -6,7 +6,7 @@ the average of its members' quarterly grades. Its forecast is the average of the
 from the grade forecaster (ml_engine.forecast), with a 90% likely range taken from how far averages
 at that level were off on held-out periods; each past period also carries the forecast the model
 made one period before, so readers can see how close it came. Without a trained model, the damped
-trend of heads.insights projects each series instead, so the pages always show a projection.
+trend of analytics.insights projects each series instead, so the pages always show a projection.
 
 The page draws the chart (static/heads/js/forecast-chart.js) from the spec built here.
 """

@@ -12,8 +12,8 @@ and the performance level of the school's DepEd order. Opening a learner (View) 
 record (the period's grade and its components; every period and the final grade for All; the final grades for Final)
 and, for every subject with a grade, a recommendation for academic enhancement at the level they are at: remediation
 below the passing mark, practice that moves them up through their weakest component, or enrichment at the top level
-(teachers/remedial.learner_plan). Poro AI then writes its own wording of each one, checked before it shows
-(heads/poro.py); the computed wording shows meanwhile. The same record prints, one learner or all of them.
+(analytics/remedial.learner_plan). Poro AI then writes its own wording of each one, checked before it shows
+(analytics/poro.py); the computed wording shows meanwhile. The same record prints, one learner or all of them.
 """
 from collections import defaultdict
 from statistics import fmean as mean          # fast float mean
@@ -22,13 +22,21 @@ from core import grading_policy as policy
 from core import periods as P
 from enrollment.models import Enrollment
 from grades.models import GradeComponent
-from heads import poro
+from scheduling.models import ClassAssignment
 
-from . import records as R
-from . import remedial
+from . import poro, remedial
+
+ACTIVE = ('Enrolled', 'Transferred_In')
 
 URGENT = 70          # below this, remediation starts this week (teachers/standing.URGENT)
 STAGE_ORDER = {'remediate': 0, 'secure': 1, 'level_up': 2, 'enrich': 3}
+
+
+def section_assignments(section, sy):
+    """The active classes of a section in a school year, by subject code: the subjects of its learner table."""
+    return list(ClassAssignment.objects.filter(section=section, school_year=sy, is_active=True)
+                .select_related('section', 'section__grade_level', 'subject', 'teacher', 'semester', 'school_year')
+                .order_by('subject__subject_code'))
 
 
 def _num(value):
@@ -66,7 +74,7 @@ def table(sy, periods, view, scope):
             index[code] = len(columns)
             columns.append({'code': code, 'name': a.subject.subject_name, 'sections': [], 'graded': 0, 'total': 0})
         columns[index[code]]['sections'].append(sid)
-    enrollments = list(Enrollment.objects.filter(section_id__in=sections, school_year=sy, status__in=R.ACTIVE)
+    enrollments = list(Enrollment.objects.filter(section_id__in=sections, school_year=sy, status__in=ACTIVE)
                        .select_related('student').order_by('student__last_name', 'student__first_name'))
     by_section = defaultdict(int)
     for e in enrollments:

@@ -206,8 +206,8 @@ AUTHENTICATION_BACKENDS = ['accounts.backends.ProfileBackend']
 # =============================================================================
 # PORO AI (local language model through Ollama)
 # =============================================================================
-# What Poro recommends is decided from the grades (heads/insights.py). The local model rewords each sentence
-# in the background (heads/poro.py), and a sentence is shown only when its numbers, names and levels check
+# What Poro recommends is decided from the grades (analytics/insights.py). The local model rewords each sentence
+# in the background (analytics/poro.py), and a sentence is shown only when its numbers, names and levels check
 # out against the original and a second reading finds the same meaning; otherwise the computed wording stays.
 # 'poro' is qwen2.5 with Poro's persona (ml_engine/poro/Modelfile, built by `python manage.py setup_poro`);
 # without it, BASE_MODEL is used. Off by default on Vercel, which cannot run Ollama or a background writer.

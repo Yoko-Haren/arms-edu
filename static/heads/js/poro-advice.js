@@ -1,5 +1,5 @@
 /* Poro AI recommends: the computed wording shows at once; each recommendation Poro writes replaces it once it passes
-   the checks in heads/poro.py. The card is #adviceList with data-url, the page's poll address (School Head dashboard,
+   the checks in analytics/poro.py. The card is #adviceList with data-url, the page's poll address (School Head dashboard,
    teacher home); #poroSrc says where the wording comes from and #poroSwitch shows the other wording. */
 (function () {
     'use strict';

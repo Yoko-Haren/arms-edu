@@ -127,7 +127,7 @@ Every upload page shows a picture of the expected file with the parts ARMS reads
 
 ### Poro AI
 
-What to recommend is decided in code by rules a person can check (`heads/insights.py`): which disciplines sit on which level, the step that fits each level, and the grade component to aim at. Poro AI (`heads/poro.py`) then writes the advice for the teachers in its own words, in two or three sentences of classroom ideas that fit the discipline.
+What to recommend is decided in code by rules a person can check (`analytics/insights.py`): which disciplines sit on which level, the step that fits each level, and the grade component to aim at. Poro AI (`analytics/poro.py`) then writes the advice for the teachers in its own words, in two or three sentences of classroom ideas that fit the discipline.
 
 - Poro is Qwen 2.5 (3B) with Poro's persona (`ml_engine/poro/Modelfile`), running on the school's own computer through [Ollama](https://ollama.com).
 - Its advice is shown only after checks: no numbers or lists, at most three sentences, no level names, no other discipline, nothing about how grades moved, no promises or causes. A second reading by the model must then find it fits the decided facts. Otherwise the computed wording stays, and the School Head can switch between the two.

@@ -4,13 +4,15 @@ A learner below 75 needs remediation under both DepEd orders (core/grading_polic
 learning area and on the grade component the learners lose the most points in, so each learning area has its own
 activity for written work, performance tasks and the quarterly assessment (or examinations). The learning area comes
 from the subject's discipline (academics.subject_catalog), with a few subject names that need their own words
-(research, writing). Poro AI gets the same activity as its starting point and writes its own advice (heads/poro.py).
+(research, writing). Poro AI gets the same activity as its starting point and writes its own advice (analytics/poro.py).
 
 Learners who pass get a recommendation too (learner_plan): the lowest passing level keeps them safely above the mark,
 the levels above it move them up through their weakest component, and the top level gets enrichment in that learning
 area (ENRICHMENT), so every learner has a next step for academic enhancement.
 """
 from core import grading_policy as policy
+
+from .insights import _wordy, component_tip, components
 
 # learning area -> grade component -> what to give the learners below 75 (one phrase, no numbers)
 ACTIVITIES = {
@@ -99,13 +101,11 @@ def area(subject):
 
 def activity(subject, component):
     """What to give the learners below 75 in this subject, for the grade component they are weakest in."""
-    from heads.insights import component_tip
     return ACTIVITIES.get(area(subject), {}).get(component) or component_tip(component)
 
 
 def component_name(key):
     """How a sentence names a grade component in the school's DepEd order ("written work", "the examinations")."""
-    from heads.insights import components
     return dict(components()).get(key, '')
 
 
@@ -174,8 +174,7 @@ def learner_plan(subject, level, component, *, urgent):
 
 def plan_facts(subject, level, component, *, urgent):
     """What Poro is told about one learner in one subject, for any level: no name, no grade, only where they stand, the
-    decided step and what helps (heads/poro.py writes its own advice from it)."""
-    from heads.insights import _wordy
+    decided step and what helps (analytics/poro.py writes its own advice from it)."""
     kind = stage(level)
     wordy = _wordy(subject.subject_name)
     tip = enrichment(subject) if kind == 'enrich' else (activity(subject, component) if component else '')

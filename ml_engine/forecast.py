@@ -15,7 +15,7 @@ periods and is scored on the latest ones, the way the pages use it), compares it
 rules it replaces, and saves the model with the error it showed on the held-out periods. That error
 sets the likely ranges (90%) and the chance of falling below 75 that the pages show.
 
-Without a trained model, callers fall back to the damped trend in heads/insights.py.
+Without a trained model, callers fall back to the damped trend in analytics/insights.py.
 """
 import json
 import math

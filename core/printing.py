@@ -10,7 +10,7 @@ from core import grading_policy as policy
 
 
 def print_page(request, *, school, sy, shown, records, scope_name, one, by_role):
-    """The print page for `records` (teachers/learners.record dicts) in the period view `shown`."""
+    """The print page for `records` (analytics/learners.record dicts) in the period view `shown`."""
     return render(request, 'shared/learner_records_print.html', {
         'school': school, 'sy': sy, 'period_name': shown.label, 'records': records, 'scope_name': scope_name, 'one': one,
         'by': request.user.get_full_name() or request.user.username, 'by_role': by_role,

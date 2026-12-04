@@ -5,7 +5,7 @@ The table sits under the forecast. It follows the dashboard's selection (school 
 discipline or subject, the grade levels): each learner's average in it, the three grade components (with grades), the
 performance level of the school's DepEd order and how many of its subjects are below 75. A school has thousands of
 learners, so the server filters, sorts and pages them (PAGE rows a page) and keeps the list in the cache until grades
-change. A learner opens on the same dialog as the teacher's table (teachers/learners.record), worded for the School
+change. A learner opens on the same dialog as the teacher's table (analytics/learners.record), worded for the School
 Head to pass on to the teachers.
 """
 from collections import defaultdict
@@ -19,6 +19,8 @@ from django.shortcuts import redirect
 from django.urls import reverse
 
 from academics.models import Section
+from analytics import learners, poro
+from analytics.learners import section_assignments
 from core import grading_policy as policy
 from core import periods as P
 from core.caching import data_version
@@ -26,10 +28,7 @@ from core.periods import GRADE, HAS_GRADE
 from core.printing import print_page
 from enrollment.models import Enrollment
 from grades.models import GradeComponent
-from teachers import learners
-from teachers.views_advisory import section_assignments
 
-from . import poro
 from .views_academic import ACTIVE, _head_school, _selection
 
 PAGE = 25
@@ -135,7 +134,7 @@ def _learner(request, school):
 
 @login_required
 def learner_record(request, enrollment_id):
-    """One learner of the school: the record and a recommendation in every subject (teachers/learners.record)."""
+    """One learner of the school: the record and a recommendation in every subject (analytics/learners.record)."""
     school = _head_school(request)
     if school is None:
         return JsonResponse({'error': 'Access denied'}, status=403)

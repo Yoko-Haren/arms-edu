@@ -3,10 +3,10 @@
  * Two solid lines only: Actual Performance (blue, the recorded averages, filled dots) and Predicted Performance
  * (green, the predictive model's averages, solid dots like the actual line). The grade axis is zoomed to the values shown.
  *
- * The server builds one spec per chart (heads/forecasts.py) into a JSON script tag; an element with
+ * The server builds one spec per chart (analytics/forecasts.py) into a JSON script tag; an element with
  * data-forecast="<id of that tag>" becomes the chart. Each chart has two lines over the school year's
  * grading periods: the actual grade (blue) and the predicted grade (green). The predicted line
- * is what the grade model forecast for each period, one period ahead (heads/forecasts.py "back"), joined to
+ * is what the grade model forecast for each period, one period ahead (analytics/forecasts.py "back"), joined to
  * its forecast for the periods still to come; without a trained model it starts at the latest actual grade.
  * "Show" picks the series (the overall average first). Pointing at a period, or moving to it with the
  * keyboard, shows both values with their colors. The Table view lists every value.

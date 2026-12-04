@@ -1,6 +1,6 @@
 """Poro AI: the School Head's recommendations in its own words, from a local language model.
 
-What to recommend is decided by rules a person can check (heads/insights.py, school_decisions): which disciplines stand
+What to recommend is decided by rules a person can check (analytics/insights.py, school_decisions): which disciplines stand
 on which level of the school's DepEd order, the step that fits each level, and the grade component to aim at. Poro
 writes the advice for the teachers itself, from those facts, in up to three short sentences: what to do in class for
 that discipline, in its own ideas. The adviser asked for that freedom on 2026-11-04, with no numbers (the dashboard

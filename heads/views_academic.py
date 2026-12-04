@@ -14,6 +14,8 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 
 from academics.models import GradeLevel, Quarter, SchoolYear, Section, Subject, SubjectFamily
+from analytics import forecasts, insights, poro
+from analytics.insights import PASSING, level_of
 from communication.models import Notification
 from core import grading_policy as policy
 from core import periods as P
@@ -22,8 +24,6 @@ from core.periods import GRADE, HAS_GRADE
 from core.xlsx import Report, safe_filename
 from grades.models import GradeComponent
 
-from . import forecasts, insights, poro
-from .insights import PASSING, level_of
 from .notify import subject_view_url
 
 ACTIVE = ['Enrolled', 'Transferred_In']
@@ -334,7 +334,7 @@ def _discipline(data):
 
 
 def _poro_token(main, decisions, items, discipline=''):
-    """The token Poro AI writes the recommendations under (heads/poro.py), or '' when there are none. The main
+    """The token Poro AI writes the recommendations under (analytics/poro.py), or '' when there are none. The main
     recommendation covers the whole selection, so its advice may name any of the page's items."""
     names = [i['name'] for i in items] + [d['topic'] for d in decisions if d.get('topic')]
     recs = {}
@@ -442,7 +442,7 @@ def dashboard_export(request):
 @login_required
 def poro_status(request, token):
     """Poro AI's wording of the dashboard's recommendations: {'state': 'writing'} with the sentences that passed so
-    far, then the result (heads/poro.py)."""
+    far, then the result (analytics/poro.py)."""
     if _head_school(request) is None:
         return JsonResponse({'error': 'Access denied'}, status=403)
     result = poro.status(token)

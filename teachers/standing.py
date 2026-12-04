@@ -1,7 +1,7 @@
 """Where a teacher's learners stand in one grading period, what to do next, and the forecast.
 
-The teacher's home page reads the grades the way the School Head's Academic Dashboard does (heads/insights.py,
-heads/forecasts.py), for a smaller scope:
+The teacher's home page reads the grades the way the School Head's Academic Dashboard does (analytics/insights.py,
+analytics/forecasts.py), for a smaller scope:
 
 - My advisory: the adviser's section, every subject in it. The items are the section's subjects; their teachers act,
   so the advice is what the adviser asks of them and of the parents.
@@ -10,25 +10,24 @@ heads/forecasts.py), for a smaller scope:
 One status for the scope (its level in the school's DepEd order, core/grading_policy.py), where each item stands on the
 five levels, one recommendation for each level that has items (the scope's own level first), and the averages of the
 school year with what comes next. Recommendations have no numbers, since the status beside them shows every one; Poro AI
-writes its own advice from the same facts when it runs (heads/poro.py) and the computed wording shows otherwise.
+writes its own advice from the same facts when it runs (analytics/poro.py) and the computed wording shows otherwise.
 """
 from collections import defaultdict
 from statistics import fmean as mean          # fast float mean: these are averages of thousands of grades
 
 from django.db.models import F
 
+from analytics import forecasts, insights, poro, remedial
 from core import grading_policy as policy
 from core import periods as P
 from core.grading_policy import PASSING, level_of
 from grades.models import GradeComponent
-from heads import forecasts, insights, poro
 
 from . import records as R
-from . import remedial
 
 URGENT = 70         # a learner this far below the passing mark gets remediation starting this week, not just twice a week
 
-# what each step asks for, in a few words, for Poro's facts (the School Head's are in heads/insights.STEP_WORDS)
+# what each step asks for, in a few words, for Poro's facts (the School Head's are in analytics/insights.STEP_WORDS)
 STEP_WORDS = {
     'adviser': {
         'keep': 'contests for the strongest learners, and asking the subject teachers to share what works',
@@ -82,7 +81,7 @@ def _step(lv, *, reader, who, teachers, contests, first, when):
 
 
 def decisions(items, *, reader, item_word, next_period_name):
-    """One recommendation for each level that has items on it, the lowest level first (see heads.insights.school_decisions)."""
+    """One recommendation for each level that has items on it, the lowest level first (see analytics.insights.school_decisions)."""
     by = defaultdict(list)
     for item in items:
         by[item['level']['key']].append(item)
@@ -132,7 +131,7 @@ def main_decision(found, *, reader, scope, who, average, overall, next_period_na
 
 def learner_subject(r, subject):
     """One subject a learner is below 75 in: the grade, the three component scores with the weakest marked, and what
-    to do for them in that subject (teachers/remedial.py). r: a grade row with grade, ww, pt and qa."""
+    to do for them in that subject (analytics/remedial.py). r: a grade row with grade, ww, pt and qa."""
     abbr = {k: a for k, _, a in policy.components()}
     mine = {k: float(r[k]) for k in ('ww', 'pt', 'qa') if r[k] is not None}
     weak = min(mine, key=mine.get) if mine else None
@@ -155,7 +154,7 @@ def learner_facts(entry, subject):
 
 
 def poro_token(main, found, items, reader):
-    """The token Poro AI writes the recommendations under, or '' when there are none (heads/poro.py)."""
+    """The token Poro AI writes the recommendations under, or '' when there are none (analytics/poro.py)."""
     names = [i['name'] for i in items]
     recs = {}
     for field, d, scope in [('main', main, main['scope'] if main else '')] + [(f'decision-{i}', d, '') for i, d in enumerate(found)]:

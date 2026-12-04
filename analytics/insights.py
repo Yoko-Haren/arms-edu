@@ -12,7 +12,7 @@ Everything a page states is computed here from the grades, with rules a person c
 - Projections: damped trend (Gardner & McKenzie) over this school year's quarters. The likely range
   comes from how much section averages in this school usually move from one quarter to the next.
 
-Poro AI (heads/poro.py) writes its own advice for each decision from the same facts; its text is shown only when it
+Poro AI (analytics/poro.py) writes its own advice for each decision from the same facts; its text is shown only when it
 passes the checks there (no numbers, lists, other levels or other disciplines, nothing about results or causes).
 """
 import math
@@ -170,7 +170,7 @@ def _and(words):
 # --------------------------------------------------------------------------------------------
 # The recommendations are short and direct, with no numbers: the page beside them already shows every average, so a
 # recommendation says only what to do (the adviser's review, 2026-11-04). Each is at most two sentences, the step that
-# fits the level and the grade component to aim at; Poro AI (heads/poro.py) writes its own advice from the same facts.
+# fits the level and the grade component to aim at; Poro AI (analytics/poro.py) writes its own advice from the same facts.
 # --------------------------------------------------------------------------------------------
 
 # what each step asks for, in a few words (Poro is told the same)
@@ -297,7 +297,7 @@ def _wordy(text):
 
 
 def poro_facts(decision, *, scope='', discipline=''):
-    """What Poro AI is told about one recommendation (heads/poro.py): who it is for, where they stand, the goal, the
+    """What Poro AI is told about one recommendation (analytics/poro.py): who it is for, where they stand, the goal, the
     decided step and the weakest grade component, all in words. discipline: the learning area the page is about, if one."""
     names = [i['name'] for i in decision['items']]
     word = decision.get('item_word') or 'discipline'

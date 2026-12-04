@@ -17,13 +17,12 @@ from core import grading_policy as policy
 from core import periods as P
 from core.caching import cache_page_for_user
 from core.printing import print_page
+from analytics import learners, poro
+from analytics.learners import section_assignments
 from grades.models import GradeComponent
-from heads import poro
 
-from . import learners
 from . import records as R
 from . import standing
-from .views_advisory import section_assignments
 from .views_records import _teacher, teacher_context
 
 
@@ -135,7 +134,7 @@ def _learner(request, enrollment_id):
 
 @login_required
 def learner_record(request, enrollment_id):
-    """One learner's record and a recommendation in every subject with a grade (teachers/learners.record), for the
+    """One learner's record and a recommendation in every subject with a grade (analytics/learners.record), for the
     Period picker's choice: every subject for the learner's adviser, their own subjects for a subject teacher, nothing
     for anyone else."""
     if not _teacher(request):
@@ -230,7 +229,7 @@ def learners_print(request):
 
 @login_required
 def poro_status(request, token):
-    """Poro AI's wording of the home page's recommendations, as the School Head's dashboard polls it (heads/poro.py)."""
+    """Poro AI's wording of the home page's recommendations, as the School Head's dashboard polls it (analytics/poro.py)."""
     if not _teacher(request):
         return JsonResponse({'error': 'Access denied'}, status=403)
     result = poro.status(token)

@@ -22,12 +22,12 @@ from django.urls import reverse
 from django.utils.http import urlencode
 
 from academics.models import GradeLevel, Quarter, SchoolYear, Subject
+from analytics import forecasts
 from core import grading_policy as policy
 from core.caching import cache_page_for_user, remember_filters
 from core.xlsx import Report, safe_filename
 from enrollment.models import Enrollment
 
-from . import forecasts
 from .views_academic import ACTIVE, GRADE_SCOPES, _denied, _grade_scope, _head_school, _person, in_grade_scope, period_name
 
 CLOSE = 2                 # points from the next award that count as close

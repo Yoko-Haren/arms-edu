@@ -18,6 +18,8 @@ from django.urls import reverse
 from django.utils.http import urlencode
 
 from academics.models import GradeLevel, Quarter, SchoolYear, Section
+from analytics import forecasts, insights
+from analytics.insights import PASSING, level_of
 from attendance.models import AttendanceSummary
 from core import grading_policy as policy
 from core import periods as P
@@ -27,8 +29,6 @@ from core.xlsx import Report, safe_filename
 from enrollment.models import Enrollment
 from grades.models import GradeComponent
 
-from . import forecasts, insights
-from .insights import PASSING, level_of
 from .views_academic import ACTIVE, _default_period, _denied, _head_school, _person, _r1, period_name, school_fingerprint
 
 # Honors follow the school's DepEd order (core/grading_policy.py): DepEd Order No. 36, s. 2016 (a quarterly average of 90 or
