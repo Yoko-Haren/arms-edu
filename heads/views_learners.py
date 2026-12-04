@@ -23,10 +23,10 @@ from core import grading_policy as policy
 from core import periods as P
 from core.caching import data_version
 from core.periods import GRADE, HAS_GRADE
+from core.printing import print_page
 from enrollment.models import Enrollment
 from grades.models import GradeComponent
 from teachers import learners
-from teachers.views import print_page
 from teachers.views_advisory import section_assignments
 
 from . import poro

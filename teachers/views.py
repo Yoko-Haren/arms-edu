@@ -16,6 +16,7 @@ from academics.models import Section
 from core import grading_policy as policy
 from core import periods as P
 from core.caching import cache_page_for_user
+from core.printing import print_page
 from grades.models import GradeComponent
 from heads import poro
 
@@ -149,16 +150,6 @@ def learner_record(request, enrollment_id):
     response = JsonResponse(data)
     response['Cache-Control'] = 'no-store'
     return response
-
-
-def print_page(request, *, school, sy, shown, records, scope_name, one, by_role):
-    """Learners' records and recommendations as a page to print or save as PDF (shared/learner_records_print.html).
-    Also the School Head's (heads/views_learners.learner_print)."""
-    return render(request, 'shared/learner_records_print.html', {
-        'school': school, 'sy': sy, 'period_name': shown.label, 'records': records, 'scope_name': scope_name, 'one': one,
-        'by': request.user.get_full_name() or request.user.username, 'by_role': by_role,
-        'levels': policy.levels(), 'printed': timezone.localtime(), 'ai': sum(r.get('ai', 0) for r in records),
-    })
 
 
 @login_required
