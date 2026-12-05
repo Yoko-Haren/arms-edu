@@ -1,0 +1,32 @@
+{% extends 'accounts/auth_base.html' %}
+{# The page a school request's confirmation link opens (config/registration.py). #}
+{% block title %}{% if state == 'confirmed' %}Email confirmed{% elif state == 'used' %}Already confirmed{% else %}Link not valid{% endif %} - ARMS{% endblock %}
+{% block icon %}{% if state == 'confirmed' or state == 'used' %}fi-rr-envelope-open{% else %}fi-rr-time-past{% endif %}{% endblock %}
+{% block aside_title %}Registering your school.{% endblock %}
+{% block aside_text %}A school joins ARMS in three steps: you send a request, you confirm your email, and the ARMS administrator sets up your school's accounts.{% endblock %}
+{% block aside_points %}
+<ul class="auth-points">
+    <li><i class="fi fi-rr-envelope" aria-hidden="true"></i>The link went only to the email you typed</li>
+    <li><i class="fi fi-rr-time-check" aria-hidden="true"></i>It works once, for {{ hours }} hours</li>
+    <li><i class="fi fi-rr-user-add" aria-hidden="true"></i>Each account then gets its own sign-in email</li>
+</ul>
+{% endblock %}
+{% block content %}
+{% if state == 'confirmed' %}
+<h1>Email confirmed</h1>
+<p class="lead">Thank you, {{ contact.name }}. Your request{% if contact.school_name %} for <strong>{{ contact.school_name }}</strong>{% endif %} is now with the ARMS administrator, who will set up your school and reply to <strong>{{ contact.email }}</strong>.</p>
+<a class="btn" href="{% url 'home' %}"><i class="fi fi-rr-home" aria-hidden="true"></i>Back to the ARMS website</a>
+{% elif state == 'used' %}
+<h1>Already confirmed</h1>
+<p class="lead">This email was confirmed before, so your request is already with the ARMS administrator. There is nothing else to do.</p>
+<a class="btn" href="{% url 'home' %}"><i class="fi fi-rr-home" aria-hidden="true"></i>Back to the ARMS website</a>
+{% elif state == 'expired' %}
+<h1>This link has expired</h1>
+<p class="lead">A confirmation link works for {{ hours }} hours. Send the request again from the ARMS website, and a new link will be emailed to you.</p>
+<a class="btn" href="{% url 'home' %}#contact"><i class="fi fi-rr-paper-plane" aria-hidden="true"></i>Send the request again</a>
+{% else %}
+<h1>This link is not valid</h1>
+<p class="lead">The link may be incomplete. Open it again from the email, or send the request again from the ARMS website.</p>
+<a class="btn" href="{% url 'home' %}#contact"><i class="fi fi-rr-paper-plane" aria-hidden="true"></i>Send the request again</a>
+{% endif %}
+{% endblock %}

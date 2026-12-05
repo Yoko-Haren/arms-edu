@@ -262,6 +262,14 @@ DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', '').strip() or (
 EMAIL_CODE_MINUTES = 15
 # Where "Contact us" requests from schools and sign-in help messages are sent.
 ARMS_CONTACT_EMAIL = os.environ.get('ARMS_CONTACT_EMAIL', 'trinity.org.ph@gmail.com').strip()
+# The public address of ARMS: links and the logo in emails point here (emails have no page to be relative to).
+SITE_URL = os.environ.get('SITE_URL', 'https://arms-edu.vercel.app').strip().rstrip('/')
+# A temporary password (a new account, or one an administrator resets) works this many days, until it is changed.
+TEMP_PASSWORD_DAYS = 7
+# A school request from the website counts once its sender confirms their email within this many hours.
+REQUEST_VERIFY_HOURS = 48
+# Vercel Cron sends this as "Authorization: Bearer <CRON_SECRET>" to /cron/reminders/; without it the job is refused.
+CRON_SECRET = os.environ.get('CRON_SECRET', '').strip()
 
 
 # =============================================================================

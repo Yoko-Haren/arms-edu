@@ -18,8 +18,8 @@ from urllib.parse import urlencode
 from academics.models import School, GradeLevel, SchoolYear, Quarter
 from accounts.models import UserProfile
 from accounts.roles import dashboard_url
+from accounts.services import temporary_passwords
 from accounts.services.email_codes import mask_email
-from accounts.services.setup_links import SETUP_DAYS, setup_link
 from communication.models import ContactRequest
 from enrollment.models import Enrollment
 
@@ -28,7 +28,7 @@ from core.caching import remember_filters
 from core import grading_policy
 
 from . import accounts as A
-from .emails import email_ready, send_setup_emails
+from .emails import email_ready, send_account_emails
 from .forms import (
     SchoolForm, PrincipalCreationForm, PrincipalEditForm,
     RegistrarCreationForm, GradeLevelForm, SchoolYearForm, QuarterForm,
@@ -418,7 +418,8 @@ def _create_account_page(request, form_class, *, role, group_name, position_titl
         user = A.create_staff(school=d['school'], role=role, group_name=group_name, position_title=position_title,
                               first_name=d['first_name'], last_name=d['last_name'], email=d['email'], password=d['password'],
                               employee_id=d.get('employee_id'), designation=d.get('designation') or group_name)
-        A.remember_new_accounts(request, [A.account_card(user, d['password'], role_label)])
+        emailed = temporary_passwords.deliver(user, d['password'])
+        A.remember_new_accounts(request, [A.account_card(user, d['password'], role_label, emailed)])
         messages.success(request, f'{user.get_full_name()} can now sign in as the {role_label} of {d["school"].school_name}.')
         _log_admin_action(request, f'CREATE_{role.upper()}', f'Added {role_label} {user.username} for {d["school"].school_name}')
         return redirect('admin_panel:school_detail', school_id=d['school'].id)
@@ -521,7 +522,8 @@ def principal_reset_password(request, principal_id):
     principal = get_object_or_404(UserProfile, id=principal_id, role='schoolhead')
     if request.method == 'POST':
         password = A.reset_temporary_password(principal.user)
-        A.remember_new_accounts(request, [A.account_card(principal.user, password, 'School Head')])
+        emailed = temporary_passwords.deliver(principal.user, password, reset=True)
+        A.remember_new_accounts(request, [A.account_card(principal.user, password, 'School Head', emailed)])
         messages.success(request, f'{principal.full_name} has a new temporary password. Their old one no longer works.')
         _log_admin_action(request, 'RESET_PASSWORD', f'New temporary password for {principal.user.username}')
     return redirect('admin_panel:principal_detail', principal_id=principal.id)
@@ -934,14 +936,18 @@ def request_update(request, request_id):
 @user_passes_test(is_admin, login_url='admin_panel:login')
 @require_POST
 def request_send_accounts(request, request_id):
-    """Answer a request with setup links: each chosen account gets a one-time link at its OWN email to choose a password,
-    and the person who wrote gets a note that the school is ready, with no link and the addresses masked. Nobody's
-    password travels by email, and a request written under a false name cannot redirect an account to its writer.
-    The chosen accounts' current passwords stop working; nothing changes when the email cannot be sent."""
+    """Answer a request with sign-in details: each chosen account gets a new temporary password, emailed to its OWN
+    address, to replace at the first sign-in (it expires after TEMP_PASSWORD_DAYS days). The person who wrote gets a note
+    that the school is ready, with no password and the addresses masked, so a request written under a false name cannot
+    redirect an account to its writer. The chosen accounts' current passwords stop working; nothing changes when the
+    email cannot be sent."""
     contact = get_object_or_404(ContactRequest, pk=request_id)
     back = request.POST.get('next', '')
     if not back.startswith('/admin-panel/requests/'):
         back = reverse('admin_panel:request_list')
+    if contact.status == ContactRequest.STATUS_UNVERIFIED:
+        messages.error(request, f'{contact.name} has not confirmed their email yet, so nothing was sent.')
+        return redirect(back)
     if not email_ready():
         messages.error(request, 'Email is not set up on this server. Add EMAIL_HOST_USER and EMAIL_HOST_PASSWORD '
                                 '(a Gmail app password) to its environment variables, then send again.')
@@ -960,35 +966,37 @@ def request_send_accounts(request, request_id):
     no_email = [p.full_name for p in chosen if not (p.user.email or '').strip()]
     if no_email:
         messages.error(request, f'{", ".join(no_email)} {"has" if len(no_email) == 1 else "have"} no email in ARMS, so no '
-                                'setup link can be sent. Add the email on the account first.')
+                                'sign-in details can be sent. Add the email on the account first.')
         return redirect(back)
 
     school = school or chosen[0].school
     note = request.POST.get('note', '').strip()[:2000]
-    setups = []
+    accounts = []
     try:
         with transaction.atomic():
             for p in chosen:
-                p.user.set_unusable_password()          # only the link holder can sign in from now on
+                password = temporary_passwords.generate()
+                p.user.set_password(password)                 # the old password stops working
                 p.user.save(update_fields=['password'])
-                setups.append({'email': p.user.email.strip(), 'name': p.full_name, 'username': p.user.username,
-                               'role': ROLE_LABELS.get(p.role, p.get_role_display()), 'link': setup_link(request, p.user),
-                               'days': SETUP_DAYS, 'masked': mask_email(p.user.email.strip())})
-            sent = send_setup_emails(setups=setups, requester=(contact.email, contact.name),
-                                     school_name=school.school_name if school else '', note=note,
-                                     first_time=contact.topic == ContactRequest.TOPIC_SCHOOL)
+                UserProfile.objects.filter(pk=p.pk).update(must_change_password=True)
+                accounts.append({'user': p.user, 'password': password, 'email': p.user.email.strip(), 'name': p.full_name,
+                                 'username': p.user.username, 'role': ROLE_LABELS.get(p.role, p.get_role_display()),
+                                 'masked': mask_email(p.user.email.strip())})
+            sent = send_account_emails(accounts=accounts, requester=(contact.email, contact.name),
+                                       school_name=school.school_name if school else '', note=note,
+                                       first_time=contact.topic == ContactRequest.TOPIC_SCHOOL)
     except Exception as exc:                     # the passwords stay as they were (the transaction rolled back)
         messages.error(request, f'The email could not be sent, so no password was changed. The mail server said: {exc}')
         return redirect(back)
 
     contact.status, contact.handled_by, contact.handled_at = 'done', request.user, timezone.now()
     contact.save(update_fields=['status', 'handled_by', 'handled_at'])
-    count = len(setups)
-    messages.success(request, f'Sent {count} setup link{"s" if count != 1 else ""}, each to the account\'s own email, '
-                              f'and told {contact.email} the school is ready ({sent} emails from {settings.EMAIL_HOST_USER}). '
-                              'The request is marked done.')
-    _log_admin_action(request, 'SEND_SETUP_LINKS',
-                      f'Emailed setup links to {", ".join(s["username"] for s in setups)} (request from {contact.email})')
+    count = len(accounts)
+    messages.success(request, f'Emailed sign-in details to {count} account{"s" if count != 1 else ""}, each at its own '
+                              f'address, and told {contact.email} the school is ready ({sent} emails from '
+                              f'{settings.EMAIL_HOST_USER}). The request is marked done.')
+    _log_admin_action(request, 'SEND_SIGN_IN',
+                      f'Emailed temporary passwords to {", ".join(a["username"] for a in accounts)} (request from {contact.email})')
     return redirect(back)
 
 

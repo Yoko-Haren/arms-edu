@@ -32,6 +32,11 @@
 {% endwith %}
 {% endblock %}
 
+{% block top_bar_actions %}
+{% url 'admin_panel:updates' as updates_url %}{% url 'admin_panel:read_all' as read_url %}{% url 'admin_panel:request_list' as requests_url %}
+{% include 'shared/_bell.html' with updates_url=updates_url read_url=read_url foot_url=requests_url foot_label='Open requests' empty='You are all caught up. New school requests will show here.' %}
+{% endblock %}
+
 {% block portal_js %}
 <script>
 (function () {

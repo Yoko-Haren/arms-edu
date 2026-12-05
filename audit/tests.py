@@ -44,7 +44,7 @@ class TrailTests(TestCase):
     """trail.write chains each entry to the one before; trail.verify finds the first entry that does not fit."""
 
     def setUp(self):
-        ActivityLog.objects.all().delete()                # each test starts the trail afresh (rolled back after)
+        ActivityLog.unguarded.all().delete()                # each test starts the trail afresh (rolled back after)
 
     def entries(self, count, start=0):
         return [{'user_id': None, 'user_name': 'Tester', 'user_role': 'registrar', 'action_type': 'DATA_EDITED',
@@ -70,13 +70,13 @@ class TrailTests(TestCase):
     def test_an_edited_entry_breaks_the_chain(self):
         trail.write(self.entries(4))
         logs = self.logs()
-        ActivityLog.objects.filter(pk=logs[2].pk).update(details_json={'action': 'Edited', 'record': 'Someone else'})
+        ActivityLog.unguarded.filter(pk=logs[2].pk).update(details_json={'action': 'Edited', 'record': 'Someone else'})
         self.assertEqual(trail.verify(), (2, logs[2].pk))
 
     def test_a_removed_entry_breaks_the_chain(self):
         trail.write(self.entries(4))
         logs = self.logs()
-        ActivityLog.objects.filter(pk=logs[1].pk).delete()
+        ActivityLog.unguarded.filter(pk=logs[1].pk).delete()
         self.assertEqual(trail.verify(), (1, logs[2].pk))
 
     def test_signing_in_is_on_the_trail(self):

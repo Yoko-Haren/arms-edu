@@ -3,14 +3,15 @@
 A school's staff sign in with an email that is also their username. When the school has an email domain, ARMS
 makes it (firstname.lastname@domain, shortname.registrar@domain); without one, the administrator types it. Every
 account starts with a temporary password that its owner replaces at the first sign-in (must_change_password), so
-the administrator never has to think one up. The new sign-in details are shown once, on the next page.
+the administrator never has to think one up. ARMS emails it to the account (accounts/services/temporary_passwords),
+and the sign-in details are also shown once, on the next page.
 """
 import re
-import secrets
 
 from django.contrib.auth.models import Group, User
 from django.db import transaction
 
+from accounts.services import temporary_passwords
 from accounts.teacher_accounts import _email_taken, school_email_domain, suggest_teacher_email
 
 # Words left out of a school's initials ("Panabo National High School" is PNHS).
@@ -20,8 +21,6 @@ PUBLIC_MAIL_DOMAINS = {'gmail.com', 'googlemail.com', 'yahoo.com', 'ymail.com', 
                        'icloud.com', 'aol.com', 'proton.me', 'protonmail.com'}
 _DOMAIN = re.compile(r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$')
 
-# Letters and digits that cannot be misread when a password is read aloud or copied by hand.
-_UPPER, _LOWER, _DIGITS = 'ABCDEFGHJKMNPQRSTUVWXYZ', 'abcdefghjkmnpqrstuvwxyz', '23456789'
 SESSION_KEY = 'ap_new_accounts'
 
 
@@ -52,10 +51,8 @@ def domain_problem(domain):
 
 
 def temporary_password():
-    """A readable temporary password such as 'Kpmw-4827-Tzhr'."""
-    pick = secrets.choice
-    word = lambda: pick(_UPPER) + ''.join(pick(_LOWER) for _ in range(3))  # noqa: E731
-    return f'{word()}-{"".join(pick(_DIGITS) for _ in range(4))}-{word()}'
+    """A readable temporary password such as 'Kpmw-4827-Tzhr' (accounts/services/temporary_passwords.generate)."""
+    return temporary_passwords.generate()
 
 
 def person_email(school, first_name, last_name):
@@ -111,9 +108,10 @@ def reset_temporary_password(user):
     return password
 
 
-def account_card(user, password, role_label):
-    """What the one-time sign-in card shows for a new or reset account."""
-    return {'name': user.get_full_name() or user.username, 'role': role_label, 'username': user.username, 'password': password}
+def account_card(user, password, role_label, emailed=''):
+    """What the one-time sign-in card shows for a new or reset account (emailed: where ARMS sent the password)."""
+    return {'name': user.get_full_name() or user.username, 'role': role_label, 'username': user.username, 'password': password,
+            'emailed': emailed}
 
 
 def remember_new_accounts(request, cards):

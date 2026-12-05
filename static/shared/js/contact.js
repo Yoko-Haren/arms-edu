@@ -54,10 +54,16 @@
                 return response.json().catch(function () { return { ok: false }; });
             }).then(function (data) {
                 if (data.ok) {
-                    var name = sent.querySelector('[data-sent-name]');
-                    var email = sent.querySelector('[data-sent-email]');
-                    if (name) name.textContent = data.name ? ', ' + data.name : '';
-                    if (email) email.textContent = data.email || '';
+                    // a school request is confirmed by email first: say so instead of "request sent"
+                    var plain = sent.querySelector('[data-sent-plain]'), verify = sent.querySelector('[data-sent-verify]');
+                    var title = sent.querySelector('[data-sent-title]');
+                    if (plain && verify) { plain.hidden = !!data.verify; verify.hidden = !data.verify; }
+                    if (title) {
+                        if (!title.dataset.plainTitle) title.dataset.plainTitle = title.textContent;
+                        title.textContent = data.verify ? title.dataset.verifyTitle : title.dataset.plainTitle;
+                    }
+                    sent.querySelectorAll('[data-sent-name]').forEach(function (n) { n.textContent = data.name ? ', ' + data.name : ''; });
+                    sent.querySelectorAll('[data-sent-email]').forEach(function (n) { n.textContent = data.email || ''; });
                     form.reset();
                     fields.hidden = true;
                     sent.hidden = false;

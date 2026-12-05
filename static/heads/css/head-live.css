@@ -46,3 +46,26 @@
 .live-pill[hidden], .live-panel[hidden], .live-update[hidden], .live-badge[hidden] { display: none; }
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 600px) { .live-panel { position: fixed; top: 70px; right: 16px; left: 16px; width: auto; } }
+
+/* each notification can be marked read or unread (static/shared/js/notify-live.js) */
+.live-item { position: relative; }
+.live-item > a, .live-item > div { padding-right: 2.6rem; }
+.live-mark { position: absolute; top: 0.6rem; right: 0.55rem; width: 28px; height: 28px; border-radius: 8px; border: 1px solid transparent;
+             background: transparent; color: #718096; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.live-mark:hover, .live-mark:focus-visible { background: #fff; border-color: #cfd8ea; color: #123499; outline: none; }
+.live-mark[disabled] { opacity: 0.5; }
+
+/* a new notification pops up without a reload */
+.note-toasts { position: fixed; right: 18px; bottom: 18px; z-index: 3000; display: flex; flex-direction: column; gap: 10px; width: min(360px, calc(100vw - 36px)); }
+.note-toast { display: flex; gap: 0.7rem; align-items: flex-start; padding: 0.8rem 0.9rem; border-radius: 14px; background: #fff; color: #1a1a2e;
+              text-decoration: none; border: 1px solid #dfe5f0; box-shadow: 0 12px 32px rgba(16, 24, 40, 0.18), inset 4px 0 0 #123499;
+              animation: note-in 0.35s ease-out; transition: opacity 0.4s, transform 0.4s; }
+.note-toast.leaving { opacity: 0; transform: translateY(8px); }
+.note-toast-ico { width: 34px; height: 34px; border-radius: 10px; background: #eef2ff; color: #123499; display: inline-flex; align-items: center;
+                  justify-content: center; flex-shrink: 0; }
+.note-toast-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 0.82rem; line-height: 1.45; color: #4a5568; }
+.note-toast-text b { color: #1a1a2e; font-size: 0.88rem; }
+.note-toast-x { border: 0; background: transparent; color: #718096; cursor: pointer; padding: 2px; border-radius: 6px; }
+.note-toast-x:hover { color: #1a1a2e; background: #f3f5f9; }
+@keyframes note-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .note-toast { animation: none; transition: none; } }

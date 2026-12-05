@@ -23,6 +23,7 @@ from core.net import client_ip
 from .models import LoginAttempt, UserProfile
 from .roles import dashboard_url
 from .services import google_oauth
+from .services import temporary_passwords
 from .services.sessions import end_other_sessions, remember_session
 from .services.email_codes import CodeError, issue_code, latest_code, mask_email, verify_code
 from .services.setup_links import SETUP_DAYS
@@ -307,6 +308,7 @@ def password_reset_new(request):
             if profile.must_change_password:
                 profile.must_change_password = False
                 profile.save(update_fields=['must_change_password', 'updated_at'])
+            temporary_passwords.retire(user)
             for key in (RESET_USER_KEY, RESET_SENT_KEY, RESET_VERIFIED_KEY):
                 request.session.pop(key, None)
             messages.success(request, 'Your password has been reset. You can sign in now.')

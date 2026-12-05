@@ -69,7 +69,7 @@
         {% if entries %}
         <div class="ap-audit-wrap">
             <table class="table ap-audit">
-                <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Record</th><th scope="col">What changed</th><th scope="col">IP address</th></tr></thead>
+                <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Record</th><th scope="col">What changed</th><th scope="col">Status</th><th scope="col">IP address</th></tr></thead>
                 <tbody>
                     {% for e in entries %}
                     <tr>
@@ -85,6 +85,7 @@
                             {% if e.changes|length > 3 %}</details>{% endif %}
                             {% elif e.detail %}{{ e.detail }}{% else %}<span class="muted">&mdash;</span>{% endif %}
                         </td>
+                        <td class="st">{{ e.status }}</td>
                         <td class="ip">{{ e.log.ip_address }}</td>
                     </tr>
                     {% endfor %}

@@ -30,14 +30,14 @@
     </section>
 
     {% if created %}
-    <div class="note warn"><i class="fi fi-rr-triangle-warning"></i><span><b>These temporary passwords are shown only once.</b> Download or copy them now, before you leave this page.</span></div>
+    <div class="note warn"><i class="fi fi-rr-triangle-warning"></i><span><b>ARMS emailed each teacher their username and temporary password.</b> Where the email column says "not sent", give it to them yourself: this page shows the passwords only once.</span></div>
 
     <section class="card panel" aria-labelledby="credTitle">
         <div class="panel-head"><h3 id="credTitle"><i class="fi fi-rr-key" style="color:#123499;"></i> Sign-in details</h3>
             <button type="button" class="btn btn-line btn-sm" id="copyAll"><i class="fi fi-rr-copy"></i> Copy all</button></div>
         <div class="creds">
             <table class="table" id="credTable">
-                <thead><tr><th style="width:2.5rem;">#</th><th>Teacher</th><th>Username</th><th>Temporary password</th><th><span class="sr-only">Copy</span></th></tr></thead>
+                <thead><tr><th style="width:2.5rem;">#</th><th>Teacher</th><th>Username</th><th>Temporary password</th><th>Emailed</th><th><span class="sr-only">Copy</span></th></tr></thead>
                 <tbody>
                     {% for c in created %}
                     <tr>
@@ -45,6 +45,7 @@
                         <td><b data-col="name">{{ c.name }}</b></td>
                         <td><span class="cred" data-col="username">{{ c.username }}</span></td>
                         <td><span class="cred" data-col="password">{{ c.password }}</span></td>
+                        <td class="muted">{% if c.emailed %}to {{ c.emailed }}{% else %}not sent{% endif %}</td>
                         <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" data-copy-row aria-label="Copy the sign-in details of {{ c.name }}"><i class="fi fi-rr-copy"></i></button></td>
                     </tr>
                     {% endfor %}

@@ -4,13 +4,14 @@
  * Shows what still needs the signed-in person in the current grading period (for a teacher:
  * learners without a grade, classes to submit, returned classes; for a registrar: classes waiting
  * for validation) and their notifications. It asks the server when the page opens and then every
- * two minutes while the tab is visible.
+ * 15 seconds while the tab is visible; a new notification pops up at once (shared/js/notify-live.js).
  */
 (function () {
     'use strict';
     var root = document.querySelector('[data-portal-bell]');
     if (!root) return;
-    var INTERVAL = 120000;
+    var INTERVAL = (window.ArmsNotify && ArmsNotify.INTERVAL) || 15000;
+    var N = window.ArmsNotify;
     var $ = function (id) { return document.getElementById(id); };
     var btn = $('liveBtn'), panel = $('livePanel'), badge = $('liveBadge'), list = $('liveList');
 
@@ -24,7 +25,8 @@
     function item(x, cls) {
         var inner = '<span class="live-ico"><i class="fi ' + esc(x.icon) + '"></i></span><span><span class="live-title">' + esc(x.title) +
             '</span><span class="live-msg">' + esc(x.message) + '</span>' + (x.when ? '<span class="live-when">' + esc(x.when) + '</span>' : '') + '</span>';
-        return '<li class="live-item ' + cls + '">' + (x.url ? '<a href="' + esc(x.url) + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
+        return '<li class="live-item ' + cls + '">' + (x.url ? '<a href="' + esc(x.url) + '">' + inner + '</a>' : '<div>' + inner + '</div>') +
+            (cls.indexOf('note') > -1 && N ? N.toggle(x) : '') + '</li>';
     }
     function render(d) {
         badge.hidden = !d.count;
@@ -38,7 +40,7 @@
         }
         if (d.notifications.length) {
             html += '<li class="live-group">Notifications</li>';
-            html += d.notifications.map(function (n) { return item(n, n.unread ? 'unread' : ''); }).join('');
+            html += d.notifications.map(function (n) { return item(n, 'note' + (n.unread ? ' unread' : '')); }).join('');
         }
         list.innerHTML = html || '<li class="live-empty">' + esc(root.dataset.empty || 'You are all caught up.') + '</li>';
         list.removeAttribute('aria-busy');
@@ -47,7 +49,7 @@
         if (document.hidden) return;
         fetch(root.dataset.updatesUrl, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) { if (d && d.reminders) render(d); })
+            .then(function (d) { if (d && d.reminders) { render(d); if (N) N.seen(d.notifications); } })
             .catch(function () {});
     }
     function open(show) {
@@ -62,6 +64,7 @@
         fetch(root.dataset.readUrl, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } })
             .then(poll);
     });
+    if (N) N.bind(list, root.dataset.toggleUrl, poll);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
     setTimeout(poll, 400);
     setInterval(poll, INTERVAL);

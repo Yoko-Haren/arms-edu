@@ -10,7 +10,6 @@ forgotten password from the sign-in page, and sign-in help requests from the sch
 and the delegates (communication/views_public.py), so the System Administrator is not the only way back in.
 """
 import json
-import secrets
 from datetime import date
 from functools import wraps
 
@@ -27,6 +26,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import UserProfile
+from accounts.services import temporary_passwords
 from accounts.teacher_accounts import TeacherAccountForm, school_email_domain
 from communication.notify import notify
 
@@ -270,7 +270,7 @@ def user_create(request):
 
     cleaned = form.cleaned_data
     designation = cleaned['designation'] if cleaned['designation'] in DESIGNATIONS['registrar'] else 'School Registrar'
-    password = secrets.token_urlsafe(9)
+    password = temporary_passwords.generate()
     with transaction.atomic():
         user = User.objects.create_user(
             username=cleaned['email'], email=cleaned['email'], password=password,
@@ -288,12 +288,15 @@ def user_create(request):
         profile.save()
         user.groups.add(Group.objects.get_or_create(name='Registrar')[0])
 
+    emailed = temporary_passwords.deliver(user, password)
     _log(request, 'CREATE_USER', 'UserProfile', profile.id, f'Created registrar account {user.username}')
     return JsonResponse({
         'success': True,
-        'message': f'Registrar account created for {user.get_full_name()}.',
+        'message': f'Registrar account created for {user.get_full_name()}.'
+                   + (f' Their sign-in details were emailed to {emailed}.' if emailed else ''),
         'username': user.username,
         'temporary_password': password,
+        'emailed': emailed,
     })
 
 
@@ -381,12 +384,19 @@ def user_reset_password(request, user_id):
     user.set_password(password)
     user.save()
     # Saved after the user: the user's post_save signal re-saves its own copy of the profile.
-    UserProfile.objects.filter(pk=profile.pk).update(must_change_password=user.id != request.user.id)
+    temporary = user.id != request.user.id
+    UserProfile.objects.filter(pk=profile.pk).update(must_change_password=temporary)
+    emailed = ''
+    if temporary:                       # someone else's account: the new password is temporary, and ARMS emails it to them
+        user.profile.must_change_password = True
+        emailed = temporary_passwords.deliver(user, password, reset=True)
 
     _log(request, 'RESET_PASSWORD', 'UserProfile', profile.id, f'Reset password of {user.username}')
     return JsonResponse({
         'success': True,
-        'message': f'Password reset for {user.get_full_name()}. They will be asked to set their own at next sign-in.',
+        'message': f'Password reset for {user.get_full_name()}.'
+                   + (f' It was emailed to {emailed}.' if emailed else '')
+                   + (' They will be asked to set their own at next sign-in.' if temporary else ''),
     })
 
 

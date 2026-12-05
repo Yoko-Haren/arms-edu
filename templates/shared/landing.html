@@ -321,8 +321,8 @@
                 <p class="contact-lead">Tell us about your school and we will reply by email to set it up with you: your school year, grading periods and the first accounts.</p>
                 <ol class="contact-steps">
                     <li><span class="cs-n" aria-hidden="true">1</span><div><b>Send a request</b><span>Use the form, or open a ready-made email.</span></div></li>
-                    <li><span class="cs-n" aria-hidden="true">2</span><div><b>We reply by email</b><span>We confirm your school's details and answer your questions.</span></div></li>
-                    <li><span class="cs-n" aria-hidden="true">3</span><div><b>Your school is added</b><span>Your principal and registrar get their accounts, and the registrar adds your teachers.</span></div></li>
+                    <li><span class="cs-n" aria-hidden="true">2</span><div><b>Confirm your email</b><span>Open the link we email you. Then we reply to confirm your school's details.</span></div></li>
+                    <li><span class="cs-n" aria-hidden="true">3</span><div><b>Your school is added</b><span>Your principal and registrar each get an email with their sign-in, and the registrar adds your teachers.</span></div></li>
                 </ol>
                 <div class="contact-email">
                     <span class="cd-ico" aria-hidden="true"><i class="fi fi-rr-envelope"></i></span>
@@ -386,8 +386,9 @@
                 </div>
                 <div class="contact-sent" data-contact-sent tabindex="-1" hidden>
                     <span class="sent-ico" aria-hidden="true"><i class="fi fi-rr-check"></i></span>
-                    <b>Request sent</b>
-                    <p>Thank you<span data-sent-name></span>. We will reply to <strong data-sent-email></strong> by email.</p>
+                    <b data-sent-title data-verify-title="Check your email">Request sent</b>
+                    <p data-sent-plain>Thank you<span data-sent-name></span>. We will reply to <strong data-sent-email></strong> by email.</p>
+                    <p data-sent-verify hidden>Thank you<span data-sent-name></span>. We sent a confirmation link to <strong data-sent-email></strong>. Open it within 48 hours to confirm your email, and your request reaches the ARMS administrator.</p>
                     <button class="btn btn-ghost btn-sm" type="button" data-contact-again>Send another request</button>
                 </div>
             </form>
@@ -446,6 +447,6 @@
 </dialog>
 
 <script src="{% static 'landing/js/landing.js' %}" defer></script>
-<script src="{% static 'shared/js/contact.js' %}" defer></script>
+<script src="{% static 'shared/js/contact.js' %}?v=20261205" defer></script>
 </body>
 </html>

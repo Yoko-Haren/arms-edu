@@ -346,7 +346,7 @@ def teacher_create(request):
         'designation': 'Teacher',
     })
     if request.method == 'POST' and form.is_valid():
-        user, profile, password = staff.create_teacher(school, form.cleaned_data)
+        user, profile, password, emailed = staff.create_teacher(school, form.cleaned_data)
         assigned = ''
         if pending:
             staff.assign_class(pending['section'], pending['subject'], user, current_sy, created_by=request.user)
@@ -357,7 +357,8 @@ def teacher_create(request):
             request,
             f'Teacher account created for {user.get_full_name()}{assigned}. '
             f'Username: {user.username} — Temporary password: {password} '
-            '(shown only once; the teacher sets their own password at first sign-in).'
+            + (f'(also emailed to {emailed}; ' if emailed else '(shown only once and NOT emailed, so give it to them; ')
+            + 'the teacher sets their own password at first sign-in).'
         )
         if pending:
             return redirect('registrars:section_detail', section_id=pending['section'].id)
@@ -433,12 +434,14 @@ def teacher_import(request):
 def teacher_reset_password(request, profile_id):
     if request.method == 'POST':
         teacher = _school_teacher(request, profile_id)
-        password = staff.reset_password(teacher)
+        password, emailed = staff.reset_password(teacher)
         _log(request, 'RESET_PASSWORD', teacher.id, f'Reset password of {teacher.user.username}')
         messages.success(
             request,
             f'Password reset for {teacher.full_name}. Username: {teacher.user.username} — '
-            f'Temporary password: {password} (shown only once; they set their own at next sign-in).'
+            f'Temporary password: {password} '
+            + (f'(also emailed to {emailed}; ' if emailed else '(shown only once and NOT emailed, so give it to them; ')
+            + 'they set their own at next sign-in).'
         )
     return redirect('registrars:teacher_list')
 

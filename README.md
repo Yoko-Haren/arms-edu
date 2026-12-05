@@ -38,13 +38,16 @@ Each school follows DepEd Order No. 8, s. 2015 or DepEd Order No. 015, s. 2026, 
 - [Highlights](#highlights)
 - [How the records flow](#how-the-records-flow)
 - [What each portal does](#what-each-portal-does)
+- [Accounts, email and notifications](#accounts-email-and-notifications)
 - [Forecasts and Poro AI](#forecasts-and-poro-ai)
 - [DepEd basis](#deped-basis)
 - [Tech stack](#tech-stack)
+- [System requirements](#system-requirements)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [Deploying on Vercel](#deploying-on-vercel)
 - [Project layout](#project-layout)
+- [Development team](#development-team)
 - [Acknowledgements](#acknowledgements)
 
 ## Highlights
@@ -54,6 +57,8 @@ Each school follows DepEd Order No. 8, s. 2015 or DepEd Order No. 015, s. 2026, 
 - **DepEd's own forms.** SF1 to SF9 are filled on DepEd's templates, with their formulas, dropdowns and print setup kept. SF9 is DepEd's full workbook, one file per learner or the whole class.
 - **A forecast for every class.** An XGBoost model forecasts the next grading periods, with a likely range, for every discipline, grade level and section.
 - **Recommendations a School Head can act on.** Rules decide what to do for each level of the school's DepEd order; Poro AI, a local language model, writes the classroom advice, and every word is checked before it is shown.
+- **Live notifications.** Each portal's bell updates by itself, and a new notification pops up without a reload.
+- **Secure accounts.** Schools register with a confirmed email, new accounts get a temporary password by email, and every change is kept in a tamper-evident audit trail.
 - **Any private school.** Each school keeps its own staff, learners, grading rules, header and logo.
 
 ## How the records flow
@@ -115,6 +120,15 @@ Every upload page shows a picture of the expected file with the parts ARMS reads
 - Sign-in with Remember me, optional Google sign-in, and password reset by an emailed code.
 - A friendly page-not-found, where Poro looks for the page you wanted.
 
+## Accounts, email and notifications
+
+- **Registration with email confirmation.** A school registers from the website's request form. ARMS emails the sender a confirmation link, which works once and for 48 hours, and the request counts only after it is opened. Then the school's accounts are set up.
+- **Temporary passwords by email.** Whenever an account is created or its password is reset by someone else, ARMS generates a secure temporary password and emails it to the account's own address. The owner must choose their own password at the first sign-in before anything else opens. The temporary password works for 7 days and stops working once it is changed.
+- **Forgot password.** A 6-digit code goes to the account's email. It expires in 15 minutes, works once, and allows a few tries; then the owner chooses a new password.
+- **Branded emails.** Every email uses the ARMS design: the logo and name on the brand colors, one clear button, and a layout that fits a phone.
+- **Live notifications.** The bell in each portal checks every 15 seconds while the page is open, updates its unread count, and pops up each new notification without a reload. Notifications can be marked read or unread. They come from what people do (grades submitted, validated or returned, a period locked, a new school request), and a daily scheduled job (Vercel Cron) sends deadline reminders to teachers and registrars.
+- **Audit trail.** Every sign-in and every record added, edited or deleted is recorded with who, their role, the action, the record, what changed, the status and when. Each entry is chained to the one before with SHA-256, entries cannot be changed or deleted through ARMS, and the chain can be verified at any time.
+
 ## Forecasts and Poro AI
 
 ### The grade forecaster
@@ -158,6 +172,12 @@ DepEd's Excel templates are filled by editing their cells in place (`core/xlsx_p
 - Django templates with plain CSS and JavaScript; SVG and Chart.js charts
 - Optional: Ollama for Poro AI, and Redis for a shared cache across several servers
 
+## System requirements
+
+- **To use ARMS:** a current Chrome, Edge, Firefox or Safari on a computer, tablet or phone, and an internet connection.
+- **To run it:** Python 3.12, PostgreSQL 14 or later (Supabase or a local server), about 2 GB of free memory, and an email account for sending mail (Gmail with an App Password works).
+- **Optional, for Poro AI:** [Ollama](https://ollama.com) and about 4 GB of free memory for the 3-billion-parameter model.
+
 ## Getting started
 
 1. **Install.** Use Python 3.12.
@@ -176,7 +196,7 @@ DepEd's Excel templates are filled by editing their cells in place (`core/xlsx_p
 
 2. **Configure.** Copy `.env.example` to `.env` and fill it in (see [Configuration](#configuration)). `.env` holds your secrets and is git-ignored. Never commit it.
 
-3. **Create the database tables.**
+3. **Create the database tables.** This works on an empty PostgreSQL database; on an existing one it applies only what is new.
 
    ```bash
    python manage.py migrate
@@ -230,6 +250,8 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 | `GOOGLE_BINDING_REQUIRED` | `False` lets users skip linking a Google account. |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | The mail account for verification codes, password-reset codes and sign-in details. For Gmail, use an App Password. |
 | `ARMS_CONTACT_EMAIL` | Where contact-form messages go. |
+| `SITE_URL` | The public address of the site, used for the links and the logo in emails. The default is the live site. |
+| `CRON_SECRET` | A long random secret for the daily reminder job. Vercel Cron sends it to `/cron/reminders/`; without it the job is refused. |
 | `DEMO_PASSWORD` | The password of the demo accounts. It is generated on the first `seed_demo` run if empty. |
 | `PORO_AI_ENABLED`, `OLLAMA_URL`, `PORO_AI_MODEL`, `PORO_AI_BASE_MODEL`, `PORO_AI_WRITE_TIMEOUT` | Poro AI and its local model. `PORO_AI_ENABLED` is off by default on Vercel. |
 | `PAGE_CACHE` | `False` turns the per-user page cache off while troubleshooting. |
@@ -243,6 +265,7 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 - The build runs `collectstatic` and trains the forecaster (`vercel.json`), so every deployment carries a fresh model.
 - The whole app is one function with a 500 MB limit, mostly taken by NumPy, SciPy, scikit-learn and XGBoost. Vercel serves the collected static files from its CDN, so `vercel.json` leaves `static/`, `staticfiles/` and `design/` out of the function. Templates the code opens at run time live inside the apps (`documentation/sf_templates`, `grades/ecr_templates`).
 - Set the variables above in the project's Environment Variables, with `DJANGO_DEBUG` off, and add the live address's callback to the Google OAuth client.
+- `vercel.json` schedules the daily deadline reminders (Vercel Cron, 07:00 Philippine time). Set `CRON_SECRET` so Vercel can run them.
 
 ## Project layout
 
@@ -263,6 +286,16 @@ All settings come from `.env`. The full list with examples is in `.env.example`.
 | `demo/` | The demo schools (`seed_demo`, `seed_demo_sections`) and `export_screens` for design work |
 | `core/` | Shared helpers: the DepEd grading rules each school follows (`grading_policy.py`), page caching, Excel template patching, the school form header |
 | `templates/`, `static/` | Pages, styles, scripts, the ARMS logo, Poro, the upload guide pictures and DepEd form templates for download |
+
+## Development team
+
+BSIT-4B, Institute of Computing, Davao del Norte State College:
+
+| Member | Role |
+|---|---|
+| Ariel F. Bapor | System Analyst |
+| Yocoharen B. Takashie | Programmer and QA Tester |
+| Aron John Smith Q. Valera | Project Manager |
 
 ## Acknowledgements
 

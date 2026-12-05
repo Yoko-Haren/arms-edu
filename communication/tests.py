@@ -1,11 +1,16 @@
 """The public "Contact us" form and the sign-in help dialog (communication/views_public.py): each request is saved and
 emailed to settings.ARMS_CONTACT_EMAIL with Reply-To set to the sender (Django's memory outbox here, never a real
-mail server); sign-in help from someone with a school account also reaches that school's School Head."""
+mail server). A school request (a school registering) is emailed only after its sender confirms their email through the
+link ARMS sends them (config/registration.py); sign-in help from someone with a school account also reaches that
+school's School Head."""
+import re
+
 from django.core import mail
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from audit.models import ActivityLog
 from communication.models import ContactRequest, Notification
 from demo import fixtures as F
 
@@ -20,17 +25,40 @@ class ContactFormTests(TestCase):
     def send(self, **fields):
         return self.client.post(reverse('contact_submit'), fields, headers={'X-Requested-With': 'fetch'})
 
-    def test_a_school_request_is_saved_and_emailed(self):
+    def test_a_school_request_waits_for_the_sender_to_confirm_their_email(self):
         response = self.send(topic='school', name='Maria Santos', email='maria@school.example.test',
                              school_name='Sample National High School', position='Principal', message='We would like a demo.')
-        self.assertEqual((response.status_code, response.json()['ok']), (200, True))
-        self.assertEqual(len(mail.outbox), 1)
-        sent = mail.outbox[0]
-        self.assertEqual((sent.to, sent.reply_to), ([ADMIN_INBOX], ['maria@school.example.test']))
-        self.assertEqual(sent.subject, '[ARMS] School request: Sample National High School')
-        self.assertIn('We would like a demo.', sent.body)
+        self.assertEqual((response.status_code, response.json()['ok'], response.json()['verify']), (200, True, True))
         request = ContactRequest.objects.get(email='maria@school.example.test')
+        self.assertEqual(request.status, ContactRequest.STATUS_UNVERIFIED)
+        self.assertEqual(len(mail.outbox), 1)                              # only the confirmation, to the sender
+        sent = mail.outbox[0]
+        self.assertEqual((sent.to, sent.subject), (['maria@school.example.test'], 'Confirm your email for ARMS'))
+        html = sent.alternatives[0][0]
+        self.assertIn('arms-logo-white.png', html)                          # the branded layout, with the logo
+        link = re.search(r'href="https?://[^"/]+(/contact/confirm/[^"]+)"', html).group(1)
+
+        page = self.client.get(link)                                        # the sender opens the link
+        self.assertContains(page, 'Email confirmed')
+        request.refresh_from_db()
+        self.assertEqual(request.status, ContactRequest.STATUS_NEW)
         self.assertTrue(request.email_sent)
+        to_admin = mail.outbox[1]
+        self.assertEqual((to_admin.to, to_admin.reply_to), ([ADMIN_INBOX], ['maria@school.example.test']))
+        self.assertEqual(to_admin.subject, '[ARMS] School request: Sample National High School')
+        self.assertIn('We would like a demo.', to_admin.body)
+        self.assertTrue(ActivityLog.objects.filter(action_type='REGISTER_SCHOOL', resource_id=str(request.pk)).exists())
+
+        again = self.client.get(link)                                       # the link works once
+        self.assertContains(again, 'Already confirmed')
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_a_tampered_confirmation_link_is_refused(self):
+        self.send(topic='school', name='Maria Santos', email='maria@school.example.test', school_name='Sample NHS')
+        link = re.search(r'(/contact/confirm/[^"]+)"', mail.outbox[0].alternatives[0][0]).group(1)
+        page = self.client.get(link[:-3] + 'abc/')
+        self.assertContains(page, 'This link is not valid')
+        self.assertEqual(ContactRequest.objects.get().status, ContactRequest.STATUS_UNVERIFIED)
 
     def test_a_form_with_problems_sends_nothing(self):
         response = self.send(topic='school', name='', email='not-an-address')

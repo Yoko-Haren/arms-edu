@@ -17,6 +17,7 @@ from core.net import client_ip
 
 from .models import UserProfile, LoginAttempt
 from .roles import dashboard_url
+from .services import temporary_passwords
 from .services.sessions import end_other_sessions, remember_session
 
 
@@ -137,6 +138,18 @@ def signin(request):
                 UserProfile.objects.create(user=user, role='teacher')
                 actual_role = 'teacher'
 
+            # ── 6b. A temporary password works only for a limited time (accounts/services/temporary_passwords) ──
+            if temporary_passwords.expired(user):
+                LoginAttempt.objects.create(
+                    username_attempted=username,
+                    ip_address=ip,
+                    user_agent=user_agent,
+                    attempt_result='FAILED_INVALID_CREDENTIALS',
+                    user=user,
+                )
+                return _signin_page(request, 'Your temporary password has expired. Use "Forgot password" to get a code '
+                                             'by email and choose a new password, or ask whoever made your account.')
+
             # ── 7. Success — log the attempt, kill other sessions, login ──
             LoginAttempt.objects.create(
                 username_attempted=username,
@@ -216,6 +229,7 @@ def password_change_required(request):
             request.user.save()
             profile.must_change_password = False
             profile.save(update_fields=['must_change_password', 'updated_at'])
+            temporary_passwords.retire(request.user)
             update_session_auth_hash(request, request.user)  # stay signed in
             messages.success(request, 'Your password has been updated.')
             return redirect(dashboard_url(profile.role))

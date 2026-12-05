@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_audit
+from . import views, views_audit, views_bell
 
 app_name = 'admin_panel'
 
@@ -54,6 +54,9 @@ urlpatterns = [
 
     # Grade forecaster: status, accuracy and retraining
     path('audit-trail/', views_audit.audit_trail, name='audit_trail'),
+    path('api/updates/', views_bell.updates, name='updates'),
+    path('notifications/<int:notification_id>/open/', views_bell.open_notification, name='open_notification'),
+    path('notifications/read-all/', views_bell.read_all, name='read_all'),
     path('forecaster/', views.forecaster, name='forecaster'),
     path('forecaster/retrain/', views.forecaster_retrain, name='forecaster_retrain'),
     path('forecaster/status/', views.forecaster_status, name='forecaster_status'),

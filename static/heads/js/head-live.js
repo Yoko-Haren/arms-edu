@@ -1,7 +1,7 @@
 /*
  * School Head portal: notification bell and automatic page updates.
  *
- * Every minute while the tab is visible (and at once when the user comes back to it) the page asks
+ * Every 15 seconds while the tab is visible (and at once when the user comes back to it) the page asks
  * the server for its notifications and a fingerprint of the school's grades. Pages that show grade
  * data (they contain #armsLive) update themselves when the fingerprint changes, but only while the
  * user is not typing, choosing, reading a dialog or scrolling; otherwise a "New grades are available"
@@ -12,7 +12,8 @@
     var root = document.getElementById('armsBell');
     if (!root) return;
 
-    var INTERVAL = 60000, QUIET = 20000;
+    var INTERVAL = (window.ArmsNotify && ArmsNotify.INTERVAL) || 15000, QUIET = 20000;
+    var N = window.ArmsNotify;
     var $ = function (id) { return document.getElementById(id); };
     var btn = $('liveBtn'), panel = $('livePanel'), badge = $('liveBadge'), list = $('liveList'), auto = $('liveAuto'),
         time = $('liveTime'), upd = $('liveUpdate'), pill = $('livePill'), announce = $('liveAnnounce');
@@ -53,7 +54,8 @@
             var inner = '<span class="live-ico"><i class="fi ' + esc(n.icon) + '"></i></span><span><span class="live-title">' + esc(n.title) +
                 '</span><span class="live-msg">' + esc(n.message) + '</span><span class="live-when">' + esc(n.when) + '</span></span>';
             var cls = 'live-item' + (n.unread ? ' unread' : '') + ' ' + esc((n.priority || '').toLowerCase());
-            return '<li class="' + cls + '">' + (n.url ? '<a href="' + esc(n.url) + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
+            return '<li class="' + cls + '">' + (n.url ? '<a href="' + esc(n.url) + '">' + inner + '</a>' : '<div>' + inner + '</div>') +
+                (N ? N.toggle(n) : '') + '</li>';
         }).join('');
     }
     function open(show) {
@@ -107,6 +109,7 @@
             .then(function (d) {
                 if (!d) return;
                 render(d);
+                if (N) N.seen(d.notifications);
                 time.textContent = 'Checked ' + d.checked_at;
                 if (page && known && d.fingerprint !== known) { known = d.fingerprint; changed(); }
             })
@@ -120,6 +123,7 @@
     $('liveApply').addEventListener('click', apply);
     $('livePillApply').addEventListener('click', apply);
     $('livePillClose').addEventListener('click', function () { pill.hidden = true; });
+    if (N) N.bind(list, root.dataset.toggleUrl, poll);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
 
     // after an automatic update: back to the same place, and say what happened

@@ -32,7 +32,7 @@
     <article class="card panel ap-req {% if item.status == 'new' %}new{% endif %}">
         <div class="ap-req-top">
             <span><i class="fi {% if item.topic == 'school' %}fi-rr-school{% else %}fi-rr-headset{% endif %}" aria-hidden="true"></i>{{ item.get_topic_display }}</span>
-            <span class="pill {% if item.status == 'new' %}info{% elif item.status == 'contacted' %}warn{% endif %}">{{ item.get_status_display }}</span>
+            <span class="pill {% if item.status == 'new' %}info{% elif item.status == 'contacted' or item.status == 'unverified' %}warn{% endif %}">{{ item.get_status_display }}</span>
         </div>
         <h3>{% if item.topic == 'school' %}{{ item.school_name }}{% else %}{{ item.name }}{% endif %}</h3>
         <div class="ap-meta">
@@ -43,8 +43,9 @@
             <span><i class="fi fi-rr-clock" aria-hidden="true"></i><time datetime="{{ item.created_at|date:'c' }}" title="{{ item.created_at|date:'F j, Y, g:i A' }}">{{ item.created_at|timesince }} ago</time></span>
         </div>
         {% if item.message %}<p class="ap-msg">{{ item.message }}</p>{% endif %}
+        {% if item.status == 'unverified' %}<p class="hint"><i class="fi fi-rr-envelope" aria-hidden="true"></i> Waiting for {{ item.name }} to confirm their email. ARMS sent them a link that works for 48 hours; the request counts once they open it.</p>{% endif %}
         <div class="ap-req-acts">
-            <button type="button" class="btn btn-main btn-sm" data-open="send{{ item.id }}"><i class="fi fi-rr-paper-plane" aria-hidden="true"></i> Send setup links</button>
+            <button type="button" class="btn btn-main btn-sm" data-open="send{{ item.id }}" {% if item.status == 'unverified' %}disabled title="The sender has not confirmed their email yet"{% endif %}><i class="fi fi-rr-paper-plane" aria-hidden="true"></i> Send sign-in details</button>
             <a class="btn btn-line btn-sm" href="mailto:{{ item.email }}?subject=Re%3A%20your%20ARMS%20{% if item.topic == 'school' %}request{% else %}sign-in%20question{% endif %}"><i class="fi fi-rr-reply-all" aria-hidden="true"></i> Write your own</a>
             <form method="post" action="{% url 'admin_panel:request_update' item.id %}">
                 {% csrf_token %}
@@ -65,8 +66,8 @@
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
             <div class="tp-modal-head">
-                <div><h2 id="sendTitle{{ item.id }}"><i class="fi fi-rr-paper-plane" style="color:#123499;"></i> Send setup links</h2>
-                    <p class="hint">From {{ sender }}. Each account gets its link at its own email; {{ item.name }} ({{ item.email }}) gets a note that it is done.</p></div>
+                <div><h2 id="sendTitle{{ item.id }}"><i class="fi fi-rr-paper-plane" style="color:#123499;"></i> Send sign-in details</h2>
+                    <p class="hint">From {{ sender }}. Each account gets its username and a temporary password at its own email; {{ item.name }} ({{ item.email }}) gets a note that it is done.</p></div>
                 <button type="button" class="icon-btn" data-close aria-label="Close"><i class="fi fi-rr-cross-small"></i></button>
             </div>
             <div class="tp-modal-body ap-form">
@@ -86,13 +87,13 @@
                     {% else %}<p class="hint" style="margin:0;">No ARMS account signs in with {{ item.email }}. Write your own reply instead.</p>{% endif %}</div>
                 {% endif %}
                 <label class="field"><span>Message <span class="opt">optional</span></span>
-                    <textarea name="note" rows="3">{% if item.topic == 'school' %}Thank you for choosing ARMS. Your school is set up in ARMS.{% else %}Here is a new link to set up your ARMS account.{% endif %}</textarea>
+                    <textarea name="note" rows="3">{% if item.topic == 'school' %}Thank you for choosing ARMS. Your school is set up in ARMS.{% else %}Here are new sign-in details for your ARMS account.{% endif %}</textarea>
                     <small>Shown above the accounts in the email.</small></label>
-                <div class="note warn"><i class="fi fi-rr-triangle-warning"></i><span>Each ticked account gets a one-time link at its own email to choose a password; its current password stops working. No password is sent by email, and the person who wrote never receives a link.</span></div>
+                <div class="note warn"><i class="fi fi-rr-triangle-warning"></i><span>Each ticked account gets a new temporary password at its own email, to change at the first sign-in (it works for 7 days); its current password stops working. The person who wrote never receives a password.</span></div>
                 {% if not email_ready %}<div class="note risk"><i class="fi fi-rr-exclamation"></i><span>Email is not set up on this server: add EMAIL_HOST_USER and EMAIL_HOST_PASSWORD (a Gmail app password) to its environment variables.</span></div>{% endif %}
                 <div style="display:flex;justify-content:flex-end;gap:0.5rem;">
                     <button type="button" class="btn btn-line" data-close>Cancel</button>
-                    <button type="submit" class="btn btn-main" data-send-btn {% if not email_ready %}disabled{% endif %}><i class="fi fi-rr-paper-plane"></i> Send links</button>
+                    <button type="submit" class="btn btn-main" data-send-btn {% if not email_ready %}disabled{% endif %}><i class="fi fi-rr-paper-plane"></i> Send sign-in details</button>
                 </div>
             </div>
         </form>

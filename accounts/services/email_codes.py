@@ -10,6 +10,8 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.html import escape
 
+from core import email_layout as layout
+
 from ..models import EmailCode
 
 logger = logging.getLogger(__name__)
@@ -62,18 +64,13 @@ def issue_code(user, purpose, sent_to, payload=None):
         'If you did not ask for this, you can ignore this email; nothing will change.\n\n'
         'ARMS — Academic Records Management System'
     )
-    html = (
-        '<div style="font-family:Segoe UI,Arial,sans-serif;background:#f5f7fb;padding:24px;">'
-        '<div style="max-width:440px;margin:0 auto;background:#ffffff;border-radius:18px;padding:28px;border:1px solid #e9ecef;">'
-        '<div style="font-size:18px;font-weight:700;color:#00072D;">ARMS</div>'
-        f'<p style="font-size:14px;color:#2d3748;margin:16px 0 6px;">Hi {escape(name)},</p>'
-        f'<p style="font-size:14px;color:#718096;margin:0 0 18px;line-height:1.5;">{INTROS[purpose]}</p>'
-        '<div style="font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;color:#123499;'
-        f'background:#f5f7fb;border-radius:12px;padding:16px;">{code}</div>'
-        f'<p style="font-size:12px;color:#718096;margin:18px 0 0;line-height:1.5;">The code expires in '
-        f'{settings.EMAIL_CODE_MINUTES} minutes and can be used once. If you did not ask for this, ignore this email.</p>'
-        '</div></div>'
-    )
+    html = layout.page(SUBJECTS[purpose], (
+        layout.para(f'Hi {escape(name)},')
+        + layout.para(INTROS[purpose])
+        + layout.code_box(code)
+        + layout.para(f'The code expires in {settings.EMAIL_CODE_MINUTES} minutes and can be used once. If you did not ask '
+                      'for this, ignore this email; nothing will change.', small=True)
+    ), preheader=f'Your ARMS code is {code}')
     try:
         send_mail(SUBJECTS[purpose], text, settings.DEFAULT_FROM_EMAIL, [sent_to], html_message=html)
     except Exception:

@@ -10,9 +10,22 @@ import hashlib
 import json
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
 from django.utils import timezone
+
+APPEND_ONLY = 'The audit trail is append-only: its entries cannot be changed or deleted.'
+
+
+class AppendOnlyQuerySet(models.QuerySet):
+    """ActivityLog.objects: entries are added, never changed or removed through ARMS. (Changes made outside ARMS, in the
+    database itself, break the SHA-256 chain, which the administrator's "Verify the chain" finds.)"""
+
+    def update(self, **kwargs):
+        raise PermissionDenied(APPEND_ONLY)
+
+    def delete(self):
+        raise PermissionDenied(APPEND_ONLY)
 
 
 # =============================================================================
@@ -105,7 +118,15 @@ class ActivityLog(models.Model):
     def is_system_action(self):
         return self.user is None
 
+    objects = AppendOnlyQuerySet.as_manager()
+    unguarded = models.Manager()        # only for tests that tamper with the trail to show the chain catches it
+
+    def delete(self, *args, **kwargs):
+        raise PermissionDenied(APPEND_ONLY)
+
     def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            raise PermissionDenied(APPEND_ONLY)
         if not self.pk:  # Only on creation
             # Get the previous hash
             if not self.prev_blockchain_hash:

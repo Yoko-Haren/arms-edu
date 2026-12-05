@@ -69,6 +69,20 @@ def _filtered(params):
     return qs.order_by('-timestamp', '-pk')
 
 
+STATUSES = {'LOGIN_SUCCESS': 'Success', 'LOGIN_FAILED': 'Failed', 'LOGOUT': 'Signed out', 'DATA_ADDED': 'Created',
+            'DATA_DELETED': 'Deleted', 'SUBMIT_GRADES': 'Submitted'}
+
+
+def _status(log, d, changes):
+    """The entry's status, where it has one: what the logger said, a sign-in's result, or a record's new status."""
+    if d.get('status'):
+        return str(d['status'])
+    for c in changes:
+        if 'status' in str(c.get('field', '')).lower():
+            return str(c.get('new', ''))
+    return STATUSES.get(log.action_type, 'Done' if log.action_type != 'DATA_EDITED' else 'Saved')
+
+
 def _entry(log):
     """One row as the page and the report show it."""
     d = log.details_json or {}
@@ -78,7 +92,7 @@ def _entry(log):
     detail = d.get('description', '')
     return {'log': log, 'action': action, 'tone': TONES.get(log.action_type, 'muted' if log.action_type in ('LOGIN_SUCCESS', 'LOGOUT') else ''),
             'type': d.get('record_type') or log.resource_type, 'record': record, 'changes': changes, 'more': d.get('more', 0),
-            'detail': detail, 'role': (dict(ROLES).get(log.user_role, log.user_role.title()) if log.user_role else
+            'detail': detail, 'status': _status(log, d, changes), 'role': (dict(ROLES).get(log.user_role, log.user_role.title()) if log.user_role else
                                        'Not signed in' if log.action_type == 'LOGIN_FAILED' else 'System')}
 
 
@@ -128,14 +142,14 @@ def audit_trail(request):
 def _export(request, qs):
     report = Report('Audit Trail', 'ARMS', request.user.get_full_name() or request.user.username)
     shown = [label for key, label in KINDS if key == request.GET.get('kind', '')] or ['Everything']
-    sh = report.sheet('Audit trail', [20, 24, 16, 14, 20, 34, 60, 16], subtitle=shown[0],
+    sh = report.sheet('Audit trail', [20, 24, 16, 14, 20, 34, 60, 14, 16], subtitle=shown[0],
                       meta=[('Entries', f'{qs.count():,}'), ('Downloaded', timezone.localtime().strftime('%b %d, %Y %I:%M %p'))])
     rows = []
     for log in qs[:5000]:
         e = _entry(log)
         what = '; '.join(f'{c["field"]}: {c["old"]} → {c["new"]}' for c in e['changes']) or e['detail']
         rows.append([timezone.localtime(log.timestamp).strftime('%Y-%m-%d %H:%M:%S'), log.user_name or 'System', e['role'], e['action'],
-                     e['type'], e['record'], what, log.ip_address])
+                     e['type'], e['record'], what, e['status'], log.ip_address])
     sh.table([{'title': 'When'}, {'title': 'Who'}, {'title': 'Role'}, {'title': 'Action'}, {'title': 'Record type'},
-              {'title': 'Record', 'wrap': True}, {'title': 'What changed', 'wrap': True}, {'title': 'IP address'}], rows)
+              {'title': 'Record', 'wrap': True}, {'title': 'What changed', 'wrap': True}, {'title': 'Status'}, {'title': 'IP address'}], rows)
     return report.response(f'arms-audit-trail-{timezone.localdate():%Y%m%d}.xlsx')

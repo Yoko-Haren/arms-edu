@@ -796,6 +796,7 @@ class EmailCode(models.Model):
         ('bind_google', 'Link Google account'),
         ('password_reset', 'Password reset'),
         ('change_email', 'Change email address'),
+        ('temp_password', 'Temporary password'),     # no code: when a temporary password was issued and when it expires
     ]
     MAX_ATTEMPTS = 5
 

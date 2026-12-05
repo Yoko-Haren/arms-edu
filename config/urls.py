@@ -4,8 +4,10 @@ from django.urls import path, include
 from django.templatetags.static import static as static_url
 from django.views.generic import RedirectView, TemplateView
 from assessments import views_public as quiz_views
+from communication import views_notifications
 from communication import views_public as contact_views
 from communication.forms import POSITIONS
+from config import registration, reminders
 
 
 
@@ -13,6 +15,9 @@ urlpatterns = [
     path('', TemplateView.as_view(template_name='shared/landing.html', extra_context={'positions': POSITIONS}), name='home'),
     path('favicon.ico', RedirectView.as_view(url=static_url('shared/logo/favicon.ico'), permanent=False)),
     path('contact/', contact_views.contact_submit, name='contact_submit'),
+    path('contact/confirm/<str:token>/', registration.contact_confirm, name='contact_confirm'),
+    path('notifications/<int:notification_id>/toggle/', views_notifications.toggle, name='notification_toggle'),
+    path('cron/reminders/', reminders.cron_reminders, name='cron_reminders'),
 
     # path('django-admin/', admin.site.urls),
     path('accounts/', include('accounts.urls')),

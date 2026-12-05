@@ -1,11 +1,11 @@
 """Teacher accounts and teaching loads: the registrar creates teachers one at a time or from a teacher list, resets
 their passwords, turns accounts on and off, and gives classes to teachers."""
-import secrets
 
 from django.contrib.auth.models import Group, User
 from django.db import transaction
 
 from accounts.models import UserProfile
+from accounts.services import temporary_passwords
 from accounts.teacher_accounts import TeacherAccountForm
 from scheduling.models import ClassAssignment, ClassSchedule
 
@@ -102,10 +102,10 @@ def split_instructor_name(full_name):
 def create_teacher(school, data):
     """Create a teacher account from cleaned TeacherAccountForm data.
 
-    Returns (user, profile, temporary password). The teacher must replace the
-    temporary password at first sign-in.
+    Returns (user, profile, temporary password, the address it was emailed to or ''). The teacher must replace the
+    temporary password at first sign-in; it expires after TEMP_PASSWORD_DAYS days (accounts/services/temporary_passwords).
     """
-    password = secrets.token_urlsafe(9)
+    password = temporary_passwords.generate()
     with transaction.atomic():
         user = User.objects.create_user(
             username=data['email'], email=data['email'], password=password,
@@ -125,7 +125,8 @@ def create_teacher(school, data):
             profile.deped_email = data['email']
         profile.save()
         user.groups.add(Group.objects.get_or_create(name='Teacher')[0])
-    return user, profile, password
+    emailed = temporary_passwords.deliver(user, password)
+    return user, profile, password, emailed
 
 
 TEACHER_IMPORT_COLUMNS = ['first_name', 'last_name', 'email', 'employee_number', 'position', 'teaching_area']
@@ -189,19 +190,20 @@ def create_teachers(school, raw_rows):
             if row['errors']:
                 skipped.append(row)
                 continue
-            user, profile, password = create_teacher(school, row['cleaned'])
-            created.append({'name': user.get_full_name(), 'username': user.username, 'password': password})
+            user, profile, password, emailed = create_teacher(school, row['cleaned'])
+            created.append({'name': user.get_full_name(), 'username': user.username, 'password': password, 'emailed': emailed})
     return created, skipped
 
 
 def reset_password(teacher):
-    """A new temporary password for the teacher (a UserProfile), which they replace at their next sign-in."""
-    password = secrets.token_urlsafe(9)
+    """A new temporary password for the teacher (a UserProfile), which they replace at their next sign-in. ARMS emails it
+    to them. Returns (password, the address it was emailed to or '')."""
+    password = temporary_passwords.generate()
     teacher.user.set_password(password)
     teacher.user.save()
     teacher.must_change_password = True
     teacher.save(update_fields=['must_change_password', 'updated_at'])
-    return password
+    return password, temporary_passwords.deliver(teacher.user, password, reset=True)
 
 
 def toggle(teacher):

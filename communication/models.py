@@ -392,8 +392,10 @@ class ContactRequest(models.Model):
         (TOPIC_SCHOOL, 'School request'),
         (TOPIC_SUPPORT, 'Sign-in help'),
     ]
+    STATUS_UNVERIFIED = 'unverified'     # a school request whose sender has not confirmed their email yet
     STATUS_NEW = 'new'
     STATUS_CHOICES = [
+        (STATUS_UNVERIFIED, 'Email not confirmed'),
         (STATUS_NEW, 'New'),
         ('contacted', 'Contacted'),
         ('done', 'Done'),
