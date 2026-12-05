@@ -18,7 +18,9 @@
     function esc(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-    function csrf() {
+    function csrf() {          // the token the bell carries (data-csrf), else the cookie
+        var el = document.querySelector('[data-csrf]');
+        if (el && el.dataset.csrf) return el.dataset.csrf;
         var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
         return m ? decodeURIComponent(m[1]) : '';
     }
@@ -49,7 +51,12 @@
         if (document.hidden) return;
         fetch(root.dataset.updatesUrl, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) { if (d && d.reminders) { render(d); if (N) N.seen(d.notifications); } })
+            .then(function (d) {
+                if (!d || !d.reminders) return;
+                if (d.csrf) root.dataset.csrf = d.csrf;        // the buttons' token: a cached page may carry none
+                render(d);
+                if (N) N.seen(d.notifications);
+            })
             .catch(function () {});
     }
     function open(show) {

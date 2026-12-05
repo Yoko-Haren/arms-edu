@@ -4,6 +4,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
+from django.middleware.csrf import get_token
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
@@ -623,7 +624,8 @@ def grade_updates(request):
                       'when': timezone.localtime(n.created_at).strftime('%b %d, %I:%M %p'),
                       'icon': NOTE_ICONS.get(n.notification_type, 'fi-rr-bell')})
     unread = Notification.objects.filter(recipient=request.user, is_read=False, is_dismissed=False).count()
-    return JsonResponse({'period': P.name(current), 'reminders': reminders, 'notifications': notes,
+    # csrf: a fresh token (and cookie) for the bell's buttons; the page itself may come from the cache, which sets none
+    return JsonResponse({'period': P.name(current), 'reminders': reminders, 'notifications': notes, 'csrf': get_token(request),
                          'count': len(reminders) + unread})
 
 

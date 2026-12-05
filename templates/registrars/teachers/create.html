@@ -32,7 +32,7 @@
     <section class="card tp-head">
         <div>
             <h2><i class="fi fi-rr-user-add" style="color:#123499;"></i> Add a teacher</h2>
-            <p class="hint">Creates a sign-in for a teacher of {{ school.school_name }}. A temporary password is shown once; the teacher sets their own at the first sign-in.</p>
+            <p class="hint">Creates a sign-in for a teacher of {{ school.school_name }}. ARMS emails the teacher a temporary password (also shown once here); they set their own at the first sign-in.</p>
         </div>
         <a class="btn btn-line btn-sm" href="{% url 'registrars:teacher_list' %}"><i class="fi fi-rr-arrow-small-left"></i> Teachers</a>
     </section>
@@ -81,7 +81,7 @@
                 <div class="panel-head"><h3 id="signTitle"><i class="fi fi-rr-key" style="color:#123499;"></i> Sign-in</h3></div>
                 <div class="signin"><span class="ico"><i class="fi fi-rr-user"></i></span>
                     <div style="min-width:0;"><small>The teacher signs in with</small><b id="previewUsername">—</b></div></div>
-                <p class="hint">A temporary password is made and shown once after you create the account. Give it to the teacher; they replace it the first time they sign in.</p>
+                <p class="hint">ARMS makes a temporary password and emails it to the teacher's address. It is also shown once after you create the account, in case the email does not arrive. The teacher replaces it at the first sign-in; it works for 7 days.</p>
                 <div class="acts">
                     <button type="submit" class="btn btn-main"><i class="fi fi-rr-user-add"></i> Create account</button>
                     <a class="btn btn-line" href="{% url 'registrars:teacher_list' %}">Cancel</a>

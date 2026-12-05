@@ -14,7 +14,9 @@
     function esc(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-    function csrf() {
+    function csrf() {          // the token the bell carries (data-csrf), else the cookie
+        var el = document.querySelector('[data-csrf]');
+        if (el && el.dataset.csrf) return el.dataset.csrf;
         var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
         return m ? decodeURIComponent(m[1]) : '';
     }

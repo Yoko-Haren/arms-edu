@@ -29,7 +29,9 @@
         window.addEventListener(ev, function () { lastInput = Date.now(); }, { passive: true });
     });
 
-    function csrf() {
+    function csrf() {          // the token the bell carries (data-csrf), else the cookie
+        var el = document.querySelector('[data-csrf]');
+        if (el && el.dataset.csrf) return el.dataset.csrf;
         var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
         return m ? decodeURIComponent(m[1]) : '';
     }
@@ -108,6 +110,7 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (d) {
                 if (!d) return;
+                if (d.csrf) root.dataset.csrf = d.csrf;        // the buttons' token: a cached page may carry none
                 render(d);
                 if (N) N.seen(d.notifications);
                 time.textContent = 'Checked ' + d.checked_at;

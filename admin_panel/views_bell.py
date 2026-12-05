@@ -2,6 +2,7 @@
 confirmed their email, sign-in help, and their own notifications, checked every 15 seconds without a reload."""
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -31,7 +32,8 @@ def updates(request):
                       'when': timezone.localtime(n.created_at).strftime('%b %d, %I:%M %p'),
                       'icon': ICONS.get(n.notification_type, 'fi-rr-bell')})
     unread = Notification.objects.filter(recipient=request.user, is_read=False, is_dismissed=False).count()
-    response = JsonResponse({'period': '', 'reminders': reminders, 'notifications': notes, 'count': len(reminders) + unread})
+    response = JsonResponse({'period': '', 'reminders': reminders, 'notifications': notes, 'count': len(reminders) + unread,
+                             'csrf': get_token(request)})       # for the bell's buttons: a cached page sets no CSRF cookie
     response['Cache-Control'] = 'no-store'
     return response
 

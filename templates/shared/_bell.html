@@ -1,6 +1,6 @@
 {% load static %}
 {# Notification bell for the teacher, registrar and admin portals. Needs: updates_url, read_url, foot_url, foot_label, empty. #}
-<div class="live" data-portal-bell data-updates-url="{{ updates_url }}" data-read-url="{{ read_url }}" data-toggle-url="{% url 'notification_toggle' 0 %}" data-empty="{{ empty }}">
+<div class="live" data-portal-bell data-updates-url="{{ updates_url }}" data-read-url="{{ read_url }}" data-toggle-url="{% url 'notification_toggle' 0 %}" data-csrf="{{ csrf_token }}" data-empty="{{ empty }}">
     <button type="button" class="live-btn" id="liveBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="livePanel" aria-label="Notifications">
         <i class="fi fi-rr-bell"></i>
         <span class="live-badge" id="liveBadge" hidden>0</span>
@@ -17,5 +17,5 @@
         <div class="live-foot"><span id="livePeriod"></span><a class="live-link" href="{{ foot_url }}">{{ foot_label }}</a></div>
     </div>
 </div>
-<script src="{% static 'shared/js/notify-live.js' %}?v=20261205" defer></script>
-<script src="{% static 'shared/js/portal-bell.js' %}?v=20261205" defer></script>
+<script src="{% static 'shared/js/notify-live.js' %}?v=20261205c" defer></script>
+<script src="{% static 'shared/js/portal-bell.js' %}?v=20261205c" defer></script>

@@ -1,5 +1,5 @@
 {% load static %}
-<div class="live" id="armsBell" data-updates-url="{% url 'heads-live-updates' %}" data-read-url="{% url 'heads-mark-notifications-read' %}" data-toggle-url="{% url 'notification_toggle' 0 %}">
+<div class="live" id="armsBell" data-updates-url="{% url 'heads-live-updates' %}" data-read-url="{% url 'heads-mark-notifications-read' %}" data-toggle-url="{% url 'notification_toggle' 0 %}" data-csrf="{{ csrf_token }}">
     <button type="button" class="live-btn" id="liveBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="livePanel" aria-label="Notifications">
         <i class="fi fi-rr-bell"></i>
         <span class="live-badge" id="liveBadge" hidden>0</span>
@@ -26,5 +26,5 @@
     </div>
     <div class="sr-only" aria-live="polite" id="liveAnnounce"></div>
 </div>
-<script src="{% static 'shared/js/notify-live.js' %}?v=20261205" defer></script>
-<script src="{% static 'heads/js/head-live.js' %}?v=20261205" defer></script>
+<script src="{% static 'shared/js/notify-live.js' %}?v=20261205c" defer></script>
+<script src="{% static 'heads/js/head-live.js' %}?v=20261205c" defer></script>

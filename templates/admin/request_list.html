@@ -57,7 +57,7 @@
                 <button class="btn btn-line btn-sm" type="submit">Save</button>
             </form>
             {% if item.handled_by %}<small>{{ item.get_status_display }} by {{ item.handled_by.get_full_name|default:item.handled_by.username }}, {{ item.handled_at|date:'M j' }}</small>{% endif %}
-            {% if not item.email_sent %}<small class="warn"><i class="fi fi-rr-triangle-warning" aria-hidden="true"></i>The email to {{ contact_email }} was not sent. Check the email settings.</small>{% endif %}
+            {% if not item.email_sent and item.status != 'unverified' %}<small class="warn"><i class="fi fi-rr-triangle-warning" aria-hidden="true"></i>The email to {{ contact_email }} was not sent. Check the email settings.</small>{% endif %}
         </div>
     </article>
 

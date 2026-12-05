@@ -124,6 +124,13 @@ class NotificationTests(TestCase):
         note.refresh_from_db()
         self.assertFalse(note.is_read)
 
+    def test_the_bell_hands_out_a_fresh_csrf_token(self):
+        # a cached page sets no CSRF cookie, so the bell's buttons take the token its check returns
+        self.client.force_login(self.people['adviser'])
+        data = self.client.get(reverse('teachers:updates')).json()
+        self.assertTrue(data['csrf'])
+        self.assertIn('csrftoken', self.client.cookies)
+
     def test_nobody_toggles_someone_elses_notification(self):
         note = Notification.objects.create(recipient=self.people['head'], notification_type='SYSTEM_UPDATE', title='x', message='y')
         self.client.force_login(self.people['adviser'])

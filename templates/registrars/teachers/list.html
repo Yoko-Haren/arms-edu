@@ -99,7 +99,7 @@
                     <details class="more tl-more">
                         <summary class="btn btn-ghost btn-sm" aria-label="Actions for {{ t.full_name }}"><i class="fi fi-rr-menu-dots"></i></summary>
                         <div class="menu">
-                            <form method="POST" action="{% url 'registrars:teacher_reset_password' t.id %}" data-confirm-title="Reset password" data-confirm-ok="Reset" data-confirm="Reset the password of {{ t.full_name }}? A new temporary password is shown once, and they set their own at the next sign-in.">
+                            <form method="POST" action="{% url 'registrars:teacher_reset_password' t.id %}" data-confirm-title="Reset password" data-confirm-ok="Reset" data-confirm="Reset the password of {{ t.full_name }}? ARMS emails them a new temporary password (also shown once here), and they set their own at the next sign-in.">
                                 {% csrf_token %}<button type="submit"><i class="fi fi-rr-key"></i> Reset password</button>
                             </form>
                             <hr>

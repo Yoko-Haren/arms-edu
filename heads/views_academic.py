@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.cache import caches
 from django.db.models import Avg, Count, F, Max, Q, Sum
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -541,6 +542,7 @@ def live_updates(request):
                       'when': timezone.localtime(n.created_at).strftime('%b %d, %I:%M %p').replace(' 0', ' '),
                       'url': reverse('heads-open-notification', args=[n.id]) if n.action_url else ''})
     response = JsonResponse({'fingerprint': school_fingerprint(school), 'unread': mine.filter(is_read=False).count(),
+                             'csrf': get_token(request),        # for the bell's buttons: a cached page sets no CSRF cookie
                              'notifications': items,
                              'checked_at': timezone.localtime().strftime('%I:%M %p').lstrip('0')})
     response['Cache-Control'] = 'no-store'
